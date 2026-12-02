@@ -7,3 +7,6 @@ __pycache__/
 *.pyc
 .DS_Store
 *.out
+.settings/
+.project
+.library_mapping*
