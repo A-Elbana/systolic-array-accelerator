@@ -1,5 +1,5 @@
 module tb_output_stage;
-    reg         clk = 0, rst_n = 0, stall = 0, in_valid = 0;
+    reg         clk = 0, rst_n = 1, stall = 0, in_valid = 0;
     reg  [23:0] acc_in = 0;
     reg  [7:0]  cfg_scale = 0;
     reg  [4:0]  cfg_shift = 0;
@@ -36,6 +36,7 @@ module tb_output_stage;
     endtask
 
     initial begin
+        #1 rst_n = 0;
         #3;
         if (out_valid !== 1'b0 || pixel_out !== 8'd0) errors = errors + 1;
         @(negedge clk); rst_n = 1'b1;

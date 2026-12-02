@@ -1,6 +1,6 @@
 //`timescale 1ns/1ps
 module tb_pe;
-    reg         clk = 0, rst_n = 0;
+    reg         clk = 0, rst_n = 1;
     reg         stall = 0, clear_acc = 0, drain_en = 0;
     reg  [7:0]  pix_in = 0, w_in = 0;
     reg         v_in = 0;
@@ -34,6 +34,7 @@ module tb_pe;
 
     initial begin
         // 1. Async reset check
+        #1 rst_n = 0;
         #3;
         if (drain_out !== 24'd0 || pix_out !== 8'd0 || w_out !== 8'd0 || v_out !== 1'b0) begin
             $display("FAIL [reset]: outputs not 0 during rst_n=0");
