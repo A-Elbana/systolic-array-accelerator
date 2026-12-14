@@ -1,4 +1,22 @@
 `timescale 1ns / 1ps
+// tb_io_side.v - Testbench for out_packer.v + skid_buffer.v (Build Step 4)
+//
+// Chain under test: pixels -> out_packer (4 pixels -> 1 word, LSB first) -> skid_buffer -> out_*.
+// A monitor checks on every rising edge that a stalled word (out_valid && !out_ready) is neither
+// withdrawn nor changed, that every transferred word matches the expected packing, that no extra
+// words appear, and that handshake signals are never X.
+//
+//   (a)    full-rate streaming with no bubbles
+//   (b)    partial last words of 1, 2, 3 bytes (unused bytes must be 0); a 1-pixel job
+//   (c)    random out_ready stalls (50 %) and 8-cycle stall bursts
+//   (d)    back-to-back jobs without reset, with and without job_clear
+//   (e)    300 random jobs: random pixels, random length 1..300, random GAPS on the pixel input
+//          (pix_valid = 0, with junk on pix_data/pix_last), random job_clear, and out_ready
+//          stalls of 1..50 cycles at 0 / 25 / 50 / 75 / 90 % probability
+//   (f)    the very last word of a job held by a 60-cycle out_ready stall
+//
+// Run:  iverilog -g2005 -Wall -s tb_io_side -o sim_io rtl/skid_buffer.v rtl/out_packer.v tb/tb_io_side.v
+//       vvp -n sim_io            (add +vcd to write tb_io_side.vcd)
 
 module tb_io_side;
 
@@ -61,8 +79,13 @@ module tb_io_side;
     integer    err_cnt;
 
     // Stall mode control for receiver process:
-    // 0 = always ready (full rate), 1 = 50% random stalls, 2 = 8-cycle bursts + random stalls
+    // 0 = always ready (full rate), 1 = 50% random stalls, 2 = 8-cycle bursts + random stalls,
+    // 3 = with probability stall_pct % per cycle, out_ready low for 1..50 cycles,
+    // 4 = out_ready low while hold_last is 1 (directed stall on the last word)
     integer    stall_mode;
+    integer    stall_pct;
+    reg        hold_last;
+    integer    words_checked;
     integer    burst_cnt;
     integer    seed;
 
@@ -92,6 +115,13 @@ module tb_io_side;
                 end
             end
 
+            // 0. Handshake signals must never be X/Z after reset
+            if (out_valid === 1'bx || out_valid === 1'bz || pix_ready === 1'bx || s_ready === 1'bx) begin
+                $display("FAIL [Time %0t]: X/Z on a handshake signal (out_valid=%b pix_ready=%b s_ready=%b)",
+                         $time, out_valid, pix_ready, s_ready);
+                err_cnt = err_cnt + 1;
+            end
+
             prev_stalled <= (out_valid && !out_ready);
             if (out_valid)
                 prev_out_data <= out_data;
@@ -109,6 +139,7 @@ module tb_io_side;
                         err_cnt = err_cnt + 1;
                     end
                     rx_word_idx = rx_word_idx + 1;
+                    words_checked = words_checked + 1;
                 end
             end
         end
@@ -142,6 +173,21 @@ module tb_io_side;
                     end else begin
                         out_ready <= ({$random(seed)} % 2) == 0;
                     end
+                end
+                3: begin
+                    // Long random stalls: 1..50 cycles, started with probability stall_pct %
+                    if (burst_cnt > 0) begin
+                        out_ready <= 1'b0;
+                        burst_cnt <= burst_cnt - 1;
+                    end else if (({$random(seed)} % 100) < stall_pct) begin
+                        out_ready <= 1'b0;
+                        burst_cnt <= {$random(seed)} % 50;
+                    end else begin
+                        out_ready <= 1'b1;
+                    end
+                end
+                4: begin
+                    out_ready <= !hold_last;
                 end
                 default: out_ready <= 1'b1;
             endcase
@@ -223,13 +269,13 @@ module tb_io_side;
 
             // Wait for remaining 32-bit word(s) to exit skid_buffer
             watchdog = 0;
-            while (rx_word_idx < num_exp_words && watchdog < 5000) begin
+            while (rx_word_idx < num_exp_words && watchdog < 100000) begin
                 @(posedge clk);
                 total_cycles = total_cycles + 1;
                 watchdog     = watchdog + 1;
             end
 
-            if (watchdog >= 5000) begin
+            if (watchdog >= 100000) begin
                 $display("FAIL: Watchdog timeout! Received %0d / %0d words.", rx_word_idx, num_exp_words);
                 err_cnt = err_cnt + 1;
             end
@@ -248,11 +294,74 @@ module tb_io_side;
     endtask
 
     // =========================================================================
+    // Helper Task: random job with input gaps (tests (e) and (f))
+    // =========================================================================
+    task run_random_job;
+        input integer num_bytes;
+        input integer gap_pct;           // % of pixels preceded by a gap of 1..4 cycles
+        input integer assert_job_clear;
+        integer i, w_idx, b_lane, p_idx, gap, watchdog;
+        reg [31:0] w_tmp;
+        begin
+            // random source bytes and expected words
+            num_exp_words = (num_bytes + 3) / 4;
+            for (i = 0; i < num_bytes; i = i + 1) src_bytes[i] = $random(seed);
+            for (w_idx = 0; w_idx < num_exp_words; w_idx = w_idx + 1) begin
+                w_tmp = 32'd0;
+                for (b_lane = 0; b_lane < 4; b_lane = b_lane + 1)
+                    if ((w_idx * 4 + b_lane) < num_bytes)
+                        w_tmp[b_lane*8 +: 8] = src_bytes[w_idx * 4 + b_lane];
+                exp_words[w_idx] = w_tmp;
+            end
+            rx_word_idx = 0;
+
+            if (assert_job_clear) begin
+                @(negedge clk); job_clear = 1'b1;
+                @(negedge clk); job_clear = 1'b0;
+            end
+
+            p_idx = 0;
+            while (p_idx < num_bytes) begin
+                if (({$random(seed)} % 100) < gap_pct) begin
+                    gap = 1 + {$random(seed)} % 4;
+                    while (gap > 0) begin                  // gap: junk that must be ignored
+                        @(negedge clk);
+                        pix_valid = 1'b0; pix_data = $random(seed); pix_last = $random(seed);
+                        gap = gap - 1;
+                    end
+                end
+                @(negedge clk);
+                pix_valid = 1'b1;
+                pix_data  = src_bytes[p_idx];
+                pix_last  = (p_idx == num_bytes - 1);
+                @(posedge clk);
+                while (pix_ready !== 1'b1) @(posedge clk);  // held until accepted
+                p_idx = p_idx + 1;
+            end
+            @(negedge clk);
+            pix_valid = 1'b0; pix_data = 8'd0; pix_last = 1'b0;
+
+            watchdog = 0;
+            while (rx_word_idx < num_exp_words && watchdog < 100000) begin
+                @(posedge clk);
+                watchdog = watchdog + 1;
+            end
+            if (watchdog >= 100000) begin
+                $display("FAIL: Watchdog timeout! Received %0d / %0d words.", rx_word_idx, num_exp_words);
+                err_cnt = err_cnt + 1;
+            end
+            repeat (3) @(posedge clk);                       // no trailing extra word
+        end
+    endtask
+
+    // =========================================================================
     // Main Test Sequence
     // =========================================================================
     initial begin
-        $dumpfile("tb_io_side.vcd");
-        $dumpvars(0, tb_io_side);
+        if ($test$plusargs("vcd")) begin
+            $dumpfile("tb_io_side.vcd");
+            $dumpvars(0, tb_io_side);
+        end
 
         seed      = 32'h2026_1202;
         err_cnt   = 0;
@@ -262,6 +371,9 @@ module tb_io_side;
         pix_data  = 8'd0;
         pix_last  = 1'b0;
         stall_mode = 0;
+        stall_pct  = 0;
+        hold_last  = 1'b0;
+        words_checked = 0;
 
         // Power-up asynchronous reset (asserted ONLY once at simulation start)
         repeat (4) @(posedge clk);
@@ -311,9 +423,42 @@ module tb_io_side;
         // Job 3 runs immediately relying purely on pix_last auto-reset (job_clear = 0)
         run_job(9,  8'h90, 2, 0, 0);
 
+        // ---------------------------------------------------------------------
+        // (e) 300 random jobs: input gaps, random lengths, long output stalls
+        // ---------------------------------------------------------------------
+        $display("=== Test (e): 300 random jobs with input gaps and 1..50-cycle output stalls ===");
+        stall_mode = 3;
+        begin : test_e
+            integer j, pcts [0:4];
+            pcts[0] = 0; pcts[1] = 25; pcts[2] = 50; pcts[3] = 75; pcts[4] = 90;
+            for (j = 0; j < 300; j = j + 1) begin
+                stall_pct = pcts[j % 5];
+                run_random_job((j < 12) ? j + 1 : 1 + {$random(seed)} % 300,
+                               (j % 3) * 20, $random(seed) & 1);
+            end
+        end
+
+        // ---------------------------------------------------------------------
+        // (f) The last word of a job is held by a long stall
+        // ---------------------------------------------------------------------
+        $display("=== Test (f): 60-cycle stall on the very last word ===");
+        stall_mode = 4; hold_last = 1'b0;
+        fork
+            run_random_job(23, 0, 1);
+            begin
+                // stall as soon as the last (6th) word is on the output
+                wait (rx_word_idx == 5 && out_valid);
+                hold_last = 1'b1;
+                repeat (60) @(posedge clk);
+                hold_last = 1'b0;
+            end
+        join
+        stall_mode = 0;
+
         // Final Summary
+        $display("Words checked: %0d", words_checked);
         if (err_cnt == 0) begin
-            $display("PASS: All tb_io_side tests (a, b, c, d) passed with 0 errors!");
+            $display("PASS: All tb_io_side tests (a, b, c, d, e, f) passed with 0 errors!");
         end else begin
             $display("FAIL: tb_io_side finished with %0d error(s).", err_cnt);
         end
