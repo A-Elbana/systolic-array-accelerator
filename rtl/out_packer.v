@@ -9,11 +9,11 @@ module out_packer (
     input  wire        rst_n,
     input  wire        job_clear,  // Pulse/level on start && ready to clear state. We can't simply use rst_n because the rst_n is restricted to only being asserted at the beginning of the simulation, and we need to clear the state at the beginning of each new job.
 
-    // Upstream pixel stream (from u_out_sram reader or output_stage)
+    // Upstream pixel stream (from output_stage)
     input  wire        pix_valid, // Upstream has valid pixel
     output wire        pix_ready, // Back-pressure to upstream pixel source
     input  wire [7:0]  pix_data, // Upstream pixel data
-    input  wire        pix_last, // Last pixel of the tile
+    input  wire        pix_last, // Last pixel of the JOB (never per row or pass)
 
     // Downstream 32-bit word stream (connects directly to skid_buffer)
     input  wire        s_ready, // Downstream ready (back-pressure)
