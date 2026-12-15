@@ -45,9 +45,18 @@ scripts/run_tests.sh tests/public/p6         # one test
 test (writing `<test>.out`), then `scripts/check.py`. It exits 0 only when every test passes.
 For a waveform, compile as the script does and run `vvp -n sim.vvp +test=<test> +vcd`.
 
-Our own tests are generated with the gold model by `tb/tests/make_tests.sh` (7 tests, 68 jobs:
-every K at N = 64, an N sweep, odd sizes, extreme values, heavy stalls on both streams,
-back-to-back jobs, every end-of-job packing case).
+Our own tests are generated with the gold model by `tb/tests/make_tests.sh` (8 tests, 113 jobs:
+every K at N = 64, an N sweep, a thinned N × K cross product (every K with three N), odd sizes,
+extreme values, heavy stalls on both streams, back-to-back jobs, every end-of-job packing case).
+
+### Lint
+
+```sh
+scripts/lint.sh        # Verilator -Wall on rtl/files.f; needs verilator (LibreLane nix-shell)
+```
+
+Exits 0 only when our RTL has no warnings at all; there are no lint waivers in the RTL. The PDK
+SRAM models' own warnings are hidden.
 
 ### Block testbenches
 

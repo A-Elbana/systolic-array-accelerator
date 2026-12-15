@@ -17,8 +17,10 @@
 //          1..50 cycles at 0 / 25 / 50 / 75 / 90 %
 //   (f)    the very last word of a job held by a 60-cycle out_ready stall
 //   (g)    500 random jobs of 1..4000 bytes, random group sizes, random stalls
-//   (h)    final flush needing two words (held 3 + last 2/3/4, held 1 + last 4) and the
-//          one-word cases (held 0 + last 4, held 2 + last 2), with out_ready low around the end
+//   (h)    final flush: the two-word endings (held 3 + last 2/3/4, held 1 + last 4) and the
+//          one-word endings (held 0 + last 4, held 2 + last 2), each once at full rate and once
+//          with 8-cycle bursts + 50 % stalls; then one two-word ending (held 3 + last 4) with
+//          out_ready low for the 5 clocks after the first group is sent
 //
 // Run:  iverilog -g2005 -Wall -s tb_io_side -o sim_io rtl/skid_buffer.v rtl/out_packer.v tb/tb_io_side.v
 //       vvp -n sim_io            (add +vcd to write tb_io_side.vcd)

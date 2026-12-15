@@ -32,17 +32,15 @@ module out_packer (
     reg [1:0]  hcnt_q;              // number of held bytes, 0..3
     reg        flush_pend_q;        // second word of a two-word final flush is waiting in hold_q
 
-    // Group bytes with the unused lanes forced to 0
-    wire [31:0] lane_mask = (pix_cnt >= 3'd4) ? 32'hFFFF_FFFF :
-                            (pix_cnt == 3'd3) ? 32'h00FF_FFFF :
+    // Group bytes with the unused lanes forced to 0 (pix_cnt is 1..4 whenever pix_valid = 1)
+    wire [31:0] lane_mask = (pix_cnt == 3'd1) ? 32'h0000_00FF :
                             (pix_cnt == 3'd2) ? 32'h0000_FFFF :
-                            (pix_cnt == 3'd1) ? 32'h0000_00FF : 32'h0000_0000;
+                            (pix_cnt == 3'd3) ? 32'h00FF_FFFF : 32'hFFFF_FFFF;
     wire [31:0] grp       = pix_data & lane_mask;
-    wire [2:0]  grp_n     = (pix_cnt > 3'd4) ? 3'd4 : pix_cnt;
 
     // Held bytes followed by the group bytes (up to 7 bytes)
     wire [55:0] cat   = ({24'd0, grp} << {hcnt_q, 3'b000}) | {32'd0, hold_q};
-    wire [2:0]  total = {1'b0, hcnt_q} + grp_n;
+    wire [2:0]  total = {1'b0, hcnt_q} + pix_cnt;           // at most 3 + 4 = 7
 
     wire emit = pix_valid && ((total >= 3'd4) || pix_last);   // the group sends a word
 

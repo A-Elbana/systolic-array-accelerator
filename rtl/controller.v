@@ -19,7 +19,8 @@
 //   FINISH wait for the job's last output word to transfer, then done (1 clock), then IDLE.
 //
 // Address arithmetic uses running sums (no multipliers): ybase = y*N, rowbase = (y+i)*N,
-// kbase = i*K. The only products are K*K and N*N (word counts), from the latched config.
+// kbase = i*K. The only products are K*K and N*N (byte counts of the load), computed from
+// cfg_* and registered once per job on the accept edge, so they are off every per-clock path.
 
 module controller (
     input  wire        clk,
@@ -88,19 +89,23 @@ module controller (
     reg [6:0] n_q;
     reg [4:0] k_q;
 
-    // Small per-job values from the latched N, K (constant during a job). Only their low bits
-    // are used, which the lint pragmas below acknowledge.
-    /* verilator lint_off UNUSEDSIGNAL */
-    /* verilator lint_off WIDTHTRUNC */
-    wire [6:0]  o_m1w   = n_q - {2'b00, k_q};               // O - 1 (0..62)
-    wire [5:0]  o_m1    = o_m1w[5:0];
-    wire [4:0]  pw      = (k_q + 5'd10) >> 2;               // P/4: 3..6
-    wire [9:0]  kk      = k_q * k_q;                        // K*K (4..256)
-    wire [5:0]  kw_last = ((kk[8:0] + 9'd3) >> 2) - 1'b1;    // ceil(K*K/4) - 1
-    wire [12:0] nn      = n_q * n_q;                        // N*N (256..4096)
-    wire [9:0]  iw_last = ((nn + 13'd3) >> 2) - 1'b1;       // ceil(N*N/4) - 1
-    /* verilator lint_on WIDTHTRUNC */
-    /* verilator lint_on UNUSEDSIGNAL */
+    // Per-job values, registered on the accept edge from the job's config and constant during
+    // the job. Every width is exact (no truncation, no unused bits), so lint checks all of it.
+    reg [6:0]  o_m1;            // O - 1 = N - K (1..62)
+    reg [2:0]  pw;              // P/4 = ceil((K+7)/4) (3..6)
+    reg [8:0]  kk;              // K*K (4..256): kernel bytes
+    reg [12:0] nn;              // N*N (256..4096): image bytes
+
+    wire [8:0]  cfg_kk = {4'd0, cfg_kernel_size} * {4'd0, cfg_kernel_size};
+    wire [12:0] cfg_nn = {6'd0, cfg_image_size} * {6'd0, cfg_image_size};
+    wire [2:0]  cfg_pw = (cfg_kernel_size <= 5'd5)  ? 3'd3 :
+                         (cfg_kernel_size <= 5'd9)  ? 3'd4 :
+                         (cfg_kernel_size <= 5'd13) ? 3'd5 : 3'd6;
+
+    // The word being written is the last one when the bytes written so far, including it,
+    // reach K*K (kernel) or N*N (image).
+    wire kw_is_last = ({1'b0, kern_wr_waddr, 2'b00} + 9'd4) >= kk;
+    wire iw_is_last = ({1'b0, img_wr_waddr, 2'b00} + 13'd4) >= nn;
 
     // ------------------------------------------------------------------ handshakes
     wire accept = (state == S_IDLE) && ready && start;
@@ -145,7 +150,7 @@ module controller (
 
     // ------------------------------------------------------------------ drain
     reg [5:0] gcol;             // 4*g: first output column of the group
-    wire [6:0] grem = {1'b0, o_m1} + 7'd1 - {1'b0, gcol};  // columns left: O - 4g (>= 1)
+    wire [6:0] grem = o_m1 + 7'd1 - {1'b0, gcol};  // columns left: O - 4g (>= 1)
     wire in_drain   = (state == S_DRAIN);
 
     assign grp_valid = !in_drain       ? 4'b0000 :
@@ -154,7 +159,7 @@ module controller (
                        (grem == 7'd2)  ? 4'b0011 : 4'b0001;
     assign grp_half  = gcol[2];
     wire grp_end     = (grem <= 7'd4);                      // last group of this pass
-    assign grp_last  = in_drain && grp_end && (y == o_m1);
+    assign grp_last  = in_drain && grp_end && ({1'b0, y} == o_m1);
     wire taken       = in_drain && !os_stall;
     assign drain_en  = taken && gcol[2];
 
@@ -165,6 +170,7 @@ module controller (
             ready <= 1'b0;
             done  <= 1'b0;
             n_q <= 7'd0; k_q <= 5'd0; m_q <= 8'd0; s_q <= 5'd0;
+            o_m1 <= 7'd0; pw <= 3'd3; kk <= 9'd0; nn <= 13'd0;
             kern_wr_waddr <= 6'd0; img_wr_waddr <= 10'd0;
             phase <= PH_PRE; krow <= 5'd0; kcol <= 5'd0; kbase <= 8'd0;
             y <= 6'd0; ybase <= 12'd0;
@@ -179,6 +185,8 @@ module controller (
                     ready <= 1'b0;
                     n_q <= cfg_image_size; k_q <= cfg_kernel_size;
                     m_q <= cfg_scale;      s_q <= cfg_shift;
+                    o_m1 <= cfg_image_size - {2'b00, cfg_kernel_size};
+                    pw <= cfg_pw; kk <= cfg_kk; nn <= cfg_nn;
                     kern_wr_waddr <= 6'd0; img_wr_waddr <= 10'd0;
                     y <= 6'd0; ybase <= 12'd0;
                     state <= S_LOAD_K;
@@ -188,12 +196,12 @@ module controller (
 
             S_LOAD_K: if (in_valid) begin
                 kern_wr_waddr <= kern_wr_waddr + 6'd1;
-                if (kern_wr_waddr == kw_last) state <= S_LOAD_I;
+                if (kw_is_last) state <= S_LOAD_I;
             end
 
             S_LOAD_I: if (in_valid) begin
                 img_wr_waddr <= img_wr_waddr + 10'd1;
-                if (img_wr_waddr == iw_last) begin
+                if (iw_is_last) begin
                     state <= S_PASS;
                     start_pass(12'd0);
                 end
@@ -205,7 +213,7 @@ module controller (
                 if (fslot == 2'd3) begin
                     fb_prev <= fb[11:0];
                     fprev_v <= fx_v;
-                    if (fw == pw[2:0] - 3'd1) begin
+                    if (fw == pw - 3'd1) begin
                         fw   <= 3'd0;
                         fi   <= fi + 5'd1;
                         frow <= frow + {6'd0, n_q};
@@ -224,7 +232,7 @@ module controller (
                         kcol <= kcol + 5'd1;
                 end
                 PH_MAIN: begin
-                    if (kcol == {pw[2:0], 2'b00} - 5'd1) begin
+                    if (kcol == {pw, 2'b00} - 5'd1) begin
                         kcol  <= 5'd0;
                         kbase <= kbase + {3'd0, k_q};
                         if (krow == k_q - 5'd1) phase <= PH_TAIL;
@@ -244,7 +252,7 @@ module controller (
 
             S_DRAIN: if (taken) begin
                 if (grp_end) begin
-                    if (y == o_m1)
+                    if ({1'b0, y} == o_m1)
                         state <= S_FINISH;
                     else begin
                         y     <= y + 6'd1;

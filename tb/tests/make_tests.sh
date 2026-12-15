@@ -39,3 +39,13 @@ g $T/t_b2b --job N=64,K=16,M=100,s=20 --job N=16,K=2,M=60,s=10 --job N=40,K=13,M
 g $T/t_last_flush --job N=16,K=2,M=50,s=8 --job N=17,K=2,M=50,s=8 --job N=18,K=2,M=50,s=8 \
     --job N=19,K=2,M=50,s=8 --job N=20,K=2,M=50,s=8 --job N=21,K=2,M=50,s=8 \
     --job N=22,K=2,M=50,s=8 --job N=23,K=2,M=50,s=8 --stall-out 40,3 --seed 9
+
+# Thinned N x K cross product: every K with three N each (a small N = max(16, K + 14),
+# a middle N and a large N), so no (N, K) region is covered only by the K = 3 / N = 64 sweeps.
+args=()
+for k in $(seq 2 16); do
+    for n in $((k + 14 > 16 ? k + 14 : 16)) $((16 + (k * 11) % 49)) $((64 - (k * 5) % 30)); do
+        args+=(--job "N=$n,K=$k,M=$(((n * k * 7) % 255 + 1)),s=$(((n + k) % 24)),seed=$((n * 17 + k))")
+    done
+done
+g $T/t_cross "${args[@]}" --stall-out 20,4 --seed 11

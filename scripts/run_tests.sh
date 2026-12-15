@@ -25,7 +25,11 @@ for a in "$@"; do
     fi
 done
 
-SIM=${SIM:-$(mktemp -d)/sim.vvp}
+if [ -z "${SIM:-}" ]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    SIM=$tmp/sim.vvp
+fi
 # shellcheck disable=SC2046
 iverilog -g2005 -s tb_conv_accel -o "$SIM" tb/tb_conv_accel.v $(cat rtl/files.f) \
     "$M/sky130_sram_2kbyte_1rw1r_32x512_8.v" "$M/sky130_sram_1kbyte_1rw1r_32x256_8.v"
