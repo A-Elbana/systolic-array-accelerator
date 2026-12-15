@@ -15,51 +15,65 @@ A systolic-array accelerator for 2D convolution, taken from RTL to GDS in the sk
   | `u_mem.u_img_sram1` | `sky130_sram_2kbyte_1rw1r_32x512_8` | image, odd words |
   | `u_mem.u_kern_sram` | `sky130_sram_1kbyte_1rw1r_32x256_8` | kernel (≤ 64 words) |
 
-  There is no output SRAM: results go from the array straight to `output_stage` →
-  `out_packer` → `skid_buffer`. Two feed lanes load 8 row registers with 4 pixels each on a
+  There is no output SRAM: results go from the array straight to 4 `output_stage` lanes →
+  `out_packer` (1–4 pixels per clock into 32-bit words) → `skid_buffer`. Two feed lanes load 8 row registers with 4 pixels each on a
   turn-taking schedule, so the array gets 8 pixels every clock.
+- **Control** (`controller.v`): one FSM. It loads the kernel and the image, then runs one pass
+  per output row (feed, weights, clear) and drains 4 output pixels per clock. `conv_accel.v`
+  wires the blocks together. Design: [docs/superpowers/specs/2026-12-14-controller-top-design.md](docs/superpowers/specs/2026-12-14-controller-top-design.md).
+- **Graded workload (p6):** 4,813 cycles (N=64, K=3) + 20,986 cycles (N=64, K=16) = 25,799.
 - **Why, and how to go back** to 8×8 tiles with a 1 KB output reorder SRAM:
   [docs/mem_subsys_explained.md](docs/mem_subsys_explained.md), section 6.
   The full review is in [docs/review.md](docs/review.md).
 
-## Testing an RTL module
+## Running the tests
 
-From the repository root, compile a module's testbench with Icarus Verilog and run it with `vvp`:
+Everything is run from the repository root. Simulations need the PDK SRAM models; the scripts
+find them under `~/.ciel` (set `PDK=<path to sky130A>` to override). The SRAM models have no
+`` `timescale ``, so on any hand-written command the testbench goes **first** and the models
+**last** (they inherit the testbench's 1 ns).
+
+### Whole design (official testbench)
 
 ```sh
-iverilog -g2005 -o <module> tb/tb_<module>.v -f rtl/files.f
-vvp <module> > <module>.log
+scripts/run_tests.sh tests/public            # the public tests p1–p6
+scripts/run_tests.sh tb/tests                # our own stress tests
+scripts/run_tests.sh tests/public/p6         # one test
 ```
 
-Replace each `<module>` placeholder with the module name. Use its matching testbench at `tb/tb_<module>.v`. The RTL file list includes the module dependencies.
+`run_tests.sh` compiles `tb/tb_conv_accel.v` with `rtl/files.f` and the SRAM models, runs each
+test (writing `<test>.out`), then `scripts/check.py`. It exits 0 only when every test passes.
+For a waveform, compile as the script does and run `vvp -n sim.vvp +test=<test> +vcd`.
+
+Our own tests are generated with the gold model by `tb/tests/make_tests.sh` (7 tests, 68 jobs:
+every K at N = 64, an N sweep, odd sizes, extreme values, heavy stalls on both streams,
+back-to-back jobs, every end-of-job packing case).
+
+### Block testbenches
+
+```sh
+scripts/run_unit_tests.sh
+```
 
 | Testbench | Covers | Pass line |
 |---|---|---|
 | `tb/tb_pe.v` | `pe` | `ALL_PE_TESTS_PASS` |
 | `tb/tb_systolic_array.v` | `pe`, `systolic_array` | `ALL_ARRAY_TESTS_PASS` |
 | `tb/tb_output_stage.v` | `output_stage` | `ALL_OUTPUT_STAGE_TESTS_PASS` |
-| `tb/tb_io_side.v` | `out_packer`, `skid_buffer` | `PASS: All tb_io_side tests` |
+| `tb/tb_io_side.v` | `out_packer` (1–4 pixels per clock), `skid_buffer #(33)` | `PASS: All tb_io_side tests` |
 | `tb/tb_mem_subsys.v` | `mem_subsys` + PDK SRAM models | `ALL_MEM_SUBSYS_TESTS_PASS` |
 | `tb/tb_array_feed.v` | `mem_subsys` feeding `systolic_array` for whole jobs with real SRAM models: one output row per pass (the design), plus 8×8 tiles (kept for a possible revert) | `ALL_ARRAY_FEED_TESTS_PASS` |
 
-`tb_io_side` writes a waveform only when run with `vvp <module> +vcd`.
-
-### Testing `mem_subsys` (needs the PDK SRAM models)
-
-`mem_subsys.v` is not yet in `rtl/files.f` (it will be added with `controller.v` and `conv_accel.v`; until then `files.f` must stay compilable without the SRAM models), and its SRAM models come from the PDK. The testbench must come **before** the models on the command line: the models have no `` `timescale `` and inherit the testbench's 1 ns.
+One by hand, for example:
 
 ```sh
 PDK=$(ls -d ~/.ciel/ciel/sky130/versions/*/sky130A | head -1)
 M=$PDK/libs.ref/sky130_sram_macros/verilog
-iverilog -g2005 -s tb_mem_subsys -o mem_subsys tb/tb_mem_subsys.v rtl/mem_subsys.v \
-    $M/sky130_sram_2kbyte_1rw1r_32x512_8.v $M/sky130_sram_1kbyte_1rw1r_32x256_8.v
-vvp mem_subsys > mem_subsys.log
-```
-
-The feeder + array test also needs `pe.v` and `systolic_array.v`:
-
-```sh
 iverilog -g2005 -s tb_array_feed -o array_feed tb/tb_array_feed.v rtl/pe.v rtl/systolic_array.v \
     rtl/mem_subsys.v $M/sky130_sram_2kbyte_1rw1r_32x512_8.v $M/sky130_sram_1kbyte_1rw1r_32x256_8.v
-vvp array_feed > array_feed.log
+vvp -n array_feed > array_feed.log
 ```
+
+`tb_io_side` writes a waveform only when run with `vvp <sim> +vcd`.
+
+`rtl/files.f` lists every RTL file in compile order and no PDK models (the grader adds them).

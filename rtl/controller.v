@@ -88,6 +88,10 @@ module controller (
     reg [6:0] n_q;
     reg [4:0] k_q;
 
+    // Small per-job values from the latched N, K (constant during a job). Only their low bits
+    // are used, which the lint pragmas below acknowledge.
+    /* verilator lint_off UNUSEDSIGNAL */
+    /* verilator lint_off WIDTHTRUNC */
     wire [6:0]  o_m1w   = n_q - {2'b00, k_q};               // O - 1 (0..62)
     wire [5:0]  o_m1    = o_m1w[5:0];
     wire [4:0]  pw      = (k_q + 5'd10) >> 2;               // P/4: 3..6
@@ -95,6 +99,8 @@ module controller (
     wire [5:0]  kw_last = ((kk[8:0] + 9'd3) >> 2) - 1'b1;    // ceil(K*K/4) - 1
     wire [12:0] nn      = n_q * n_q;                        // N*N (256..4096)
     wire [9:0]  iw_last = ((nn + 13'd3) >> 2) - 1'b1;       // ceil(N*N/4) - 1
+    /* verilator lint_on WIDTHTRUNC */
+    /* verilator lint_on UNUSEDSIGNAL */
 
     // ------------------------------------------------------------------ handshakes
     wire accept = (state == S_IDLE) && ready && start;
@@ -118,7 +124,7 @@ module controller (
     reg [12:0] frow;            // (y+i)*N for word m
     reg [2:0]  fw;              // m mod P/4
     reg [4:0]  fi;              // i of word m
-    reg [12:0] fb_prev;         // the same for word m-1
+    reg [11:0] fb_prev;         // the same for word m-1 (low 12 bits)
     reg        fprev_v;         // word m-1 exists and is inside the run
 
     wire in_pass = (state == S_PASS);
@@ -129,7 +135,7 @@ module controller (
     assign feed_x_baddr = fb[11:0] + {6'd0, 3'd7 - {1'b0, fslot}, 3'd0};      // + 8*(7-p)
     assign feed_y_en    = in_pass && fprev_v;
     assign feed_y_row   = {1'b1, fslot};
-    assign feed_y_baddr = fb_prev[11:0] + {6'd0, 3'd3 - {1'b0, fslot}, 3'd0}; // + 8*(3-p)
+    assign feed_y_baddr = fb_prev + {6'd0, 3'd3 - {1'b0, fslot}, 3'd0}; // + 8*(3-p)
 
     wire main = in_pass && (phase == PH_MAIN);
     assign mac_valid     = main && (kcol >= 5'd7) && (kcol < k_q + 5'd7);
@@ -163,7 +169,7 @@ module controller (
             phase <= PH_PRE; krow <= 5'd0; kcol <= 5'd0; kbase <= 8'd0;
             y <= 6'd0; ybase <= 12'd0;
             fslot <= 2'd0; fb <= 13'd0; frow <= 13'd0; fw <= 3'd0; fi <= 5'd0;
-            fb_prev <= 13'd0; fprev_v <= 1'b0;
+            fb_prev <= 12'd0; fprev_v <= 1'b0;
             gcol <= 6'd0;
         end else begin
             done <= 1'b0;
@@ -197,7 +203,7 @@ module controller (
                 // feeder: advance the word after slot 3
                 fslot <= fslot + 2'd1;
                 if (fslot == 2'd3) begin
-                    fb_prev <= fb;
+                    fb_prev <= fb[11:0];
                     fprev_v <= fx_v;
                     if (fw == pw[2:0] - 3'd1) begin
                         fw   <= 3'd0;
@@ -270,7 +276,7 @@ module controller (
             phase <= PH_PRE; krow <= 5'd0; kcol <= 5'd0; kbase <= 8'd0;
             fslot <= 2'd0; fw <= 3'd0; fi <= 5'd0;
             fb <= {1'b0, yb}; frow <= {1'b0, yb};
-            fb_prev <= 13'd0; fprev_v <= 1'b0;
+            fb_prev <= 12'd0; fprev_v <= 1'b0;
         end
     endtask
 
