@@ -4,6 +4,11 @@
 // Port names, directions and widths must not change. The body is written by the team.
 //
 // Port meanings: see the Specification in the project handout.
+//
+// Blocks: controller -> mem_subsys (image/kernel SRAMs + pixel feeder) -> systolic_array
+// (one output row per pass) -> 4 x output_stage (4 output pixels per clock) -> out_packer
+// (1..4 pixels -> 32-bit words) -> skid_buffer (carries {last, word}) -> out_*.
+// Design: docs/superpowers/specs/2026-12-14-controller-top-design.md.
 
 module conv_accel (
   input         clk,              // clock, rising edge
@@ -26,5 +31,117 @@ module conv_accel (
   output        out_valid,
   input         out_ready
 );
+
+  // ------------------------------------------------------------------ controller
+  wire        job_clear;
+  wire [7:0]  m_q;
+  wire [4:0]  s_q;
+  wire        kern_wr_en, img_wr_en;
+  wire [5:0]  kern_wr_waddr;
+  wire [9:0]  img_wr_waddr;
+  wire        feed_x_en, feed_y_en;
+  wire [2:0]  feed_x_row, feed_y_row;
+  wire [11:0] feed_x_baddr, feed_y_baddr;
+  wire        kern_rd_en;
+  wire [7:0]  kern_rd_baddr, kern_rd_data;
+  wire        mac_valid, clear_acc, drain_en;
+  wire [3:0]  grp_valid;
+  wire        grp_half, grp_last;
+  wire        os_stall;
+  wire        out_last;
+
+  controller u_ctrl (
+    .clk(clk), .rst_n(rst_n),
+    .cfg_image_size(cfg_image_size), .cfg_kernel_size(cfg_kernel_size),
+    .cfg_scale(cfg_scale), .cfg_shift(cfg_shift),
+    .start(start), .ready(ready), .done(done),
+    .in_valid(in_valid), .in_ready(in_ready),
+    .out_last_xfer(out_valid && out_ready && out_last),
+    .job_clear(job_clear), .m_q(m_q), .s_q(s_q),
+    .kern_wr_en(kern_wr_en), .kern_wr_waddr(kern_wr_waddr),
+    .img_wr_en(img_wr_en), .img_wr_waddr(img_wr_waddr),
+    .feed_x_en(feed_x_en), .feed_x_row(feed_x_row), .feed_x_baddr(feed_x_baddr),
+    .feed_y_en(feed_y_en), .feed_y_row(feed_y_row), .feed_y_baddr(feed_y_baddr),
+    .kern_rd_en(kern_rd_en), .kern_rd_baddr(kern_rd_baddr),
+    .mac_valid(mac_valid), .clear_acc(clear_acc), .drain_en(drain_en),
+    .grp_valid(grp_valid), .grp_half(grp_half), .grp_last(grp_last),
+    .os_stall(os_stall)
+  );
+
+  // ------------------------------------------------------------------ memory + feeder
+  wire [63:0] row_pixels;
+
+  mem_subsys u_mem (
+    .clk(clk), .rst_n(rst_n), .job_clear(job_clear),
+    .img_wr_en(img_wr_en), .img_wr_waddr(img_wr_waddr), .img_wr_data(in_data),
+    .feed_x_en(feed_x_en), .feed_x_row(feed_x_row), .feed_x_baddr(feed_x_baddr),
+    .feed_y_en(feed_y_en), .feed_y_row(feed_y_row), .feed_y_baddr(feed_y_baddr),
+    .row_pixels(row_pixels),
+    .kern_wr_en(kern_wr_en), .kern_wr_waddr(kern_wr_waddr), .kern_wr_data(in_data),
+    .kern_rd_en(kern_rd_en), .kern_rd_baddr(kern_rd_baddr), .kern_rd_data(kern_rd_data)
+  );
+
+  // ------------------------------------------------------------------ systolic array
+  wire [191:0] drain_out_flat;
+
+  systolic_array u_array (
+    .clk(clk), .rst_n(rst_n),
+    .stall(1'b0), .clear_acc(clear_acc), .drain_en(drain_en),
+    .pix_row_flat(row_pixels),
+    .weight_in(kern_rd_data), .mac_valid_in(mac_valid),
+    .drain_out_flat(drain_out_flat)
+  );
+
+  // ------------------------------------------------------------------ 4 output lanes
+  // Lane l takes array column 4*grp_half + l of the bottom row.
+  wire [3:0]  lane_v;
+  wire [31:0] lane_pix;
+
+  genvar l;
+  generate
+    for (l = 0; l < 4; l = l + 1) begin : g_lane
+      output_stage u_os (
+        .clk(clk), .rst_n(rst_n), .stall(os_stall),
+        .in_valid(grp_valid[l]),
+        .acc_in(grp_half ? drain_out_flat[24*(4+l) +: 24] : drain_out_flat[24*l +: 24]),
+        .cfg_scale(m_q), .cfg_shift(s_q),
+        .out_valid(lane_v[l]), .pixel_out(lane_pix[8*l +: 8])
+      );
+    end
+  endgenerate
+
+  // The "last" flag travels with its group through the 2 output_stage pipeline stages.
+  reg last_s1, last_s2;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      last_s1 <= 1'b0;
+      last_s2 <= 1'b0;
+    end else if (!os_stall) begin
+      last_s1 <= grp_last;
+      last_s2 <= last_s1;
+    end
+  end
+
+  // ------------------------------------------------------------------ packer + output
+  wire        pix_ready;
+  wire        s_valid, s_ready, s_last;
+  wire [31:0] s_data;
+  wire [2:0]  pix_cnt = {2'b00, lane_v[0]} + {2'b00, lane_v[1]} +
+                        {2'b00, lane_v[2]} + {2'b00, lane_v[3]};
+
+  assign os_stall = lane_v[0] && !pix_ready;
+
+  out_packer u_pack (
+    .clk(clk), .rst_n(rst_n), .job_clear(job_clear),
+    .pix_valid(lane_v[0]), .pix_ready(pix_ready),
+    .pix_cnt(pix_cnt), .pix_data(lane_pix), .pix_last(last_s2 && lane_v[0]),
+    .s_ready(s_ready), .s_valid(s_valid), .s_data(s_data), .s_last(s_last)
+  );
+
+  skid_buffer #(.WIDTH(33)) u_skid (
+    .clk(clk), .rst_n(rst_n),
+    .s_valid(s_valid), .s_ready(s_ready), .s_data({s_last, s_data}),
+    .m_valid(out_valid), .m_ready(out_ready), .m_data({out_last, out_data})
+  );
 
 endmodule
