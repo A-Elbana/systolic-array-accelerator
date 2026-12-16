@@ -1,10 +1,16 @@
-// CMPG307 VLSI Course Project (Fall 2026) - Build Step 6
+// controller.v - WS-2D ULTRA Controller & 4-Phase 8-Row Pixel Feeder
+// Features:
+//   - On-the-fly row-aligning input unpacker (handles arbitrary N=16..64, K=2..16)
+//   - 16-row circular image buffer in 1 KB SRAM (u_sram_img)
+//   - 8-cycle top-to-bottom weight loader (once/job for K<=8; 4 tiles/row for K>8)
+//   - Zero-conflict 4-phase dual-port SRAM fetcher sustaining 8 pixels/cycle
+//   - Exact stall-safe handling with X-driving OpenRAM behavioral models
 
 module controller (
     input  wire        clk,
     input  wire        rst_n,
 
-    // Top-level config & handshake
+    // Top-level config & control
     input  wire [6:0]  cfg_image_size,
     input  wire [4:0]  cfg_kernel_size,
     input  wire [7:0]  cfg_scale,
@@ -13,390 +19,516 @@ module controller (
     output wire        ready,
     output wire        done,
 
-    // Input stream control
-    input  wire        in_valid,
-    output wire        in_ready,
-
-    // Latched rescale config to output_stage
     output reg  [7:0]  lat_scale,
     output reg  [4:0]  lat_shift,
 
-    // Memory subsystem write/read controls
+    // Input stream
+    input  wire [31:0] in_data,
+    input  wire        in_valid,
+    output wire        in_ready,
+
+    // Image SRAM (u_sram_img)
     output wire        img_wr_en,
-    output wire [9:0]  img_wr_addr,
+    output wire [7:0]  img_wr_addr,
+    output wire [31:0] img_wr_data,
     output wire        img_rd0_en,
-    output wire [11:0] img_rd0_byte_addr,
-    input  wire [7:0]  img_rd0_byte_out,
+    output wire [7:0]  img_rd0_addr,
+    input  wire [31:0] img_rd0_data,
     output wire        img_rd1_en,
-    output wire [11:0] img_rd1_byte_addr,
-    input  wire [7:0]  img_rd1_byte_out,
+    output wire [7:0]  img_rd1_addr,
+    input  wire [31:0] img_rd1_data,
 
-    output wire        kern_wr_en,
-    output wire [5:0]  kern_wr_addr,
-    output wire        kern_rd_en,
-    output wire [7:0]  kern_rd_byte_addr,
-    input  wire [7:0]  kern_rd_byte_out,
+    // Kernel + Psum SRAM (u_sram_kp)
+    output wire        kp_wr_en,
+    output wire [7:0]  kp_wr_addr,
+    output wire [31:0] kp_wr_data,
+    output wire        kp_rd0_en,
+    output wire [7:0]  kp_rd0_addr,
+    input  wire [31:0] kp_rd0_data,
+    output wire        kp_rd1_en,
+    output wire [7:0]  kp_rd1_addr,
+    input  wire [31:0] kp_rd1_data,
 
-    output wire        out_wr_en,
-    output wire [2:0]  out_wr_row,
-    output wire [5:0]  out_wr_col,
-    output wire [7:0]  out_wr_byte,
-    output wire        out_rd_en,
-    output wire [2:0]  out_rd_row,
-    output wire [5:0]  out_rd_col,
-    input  wire [7:0]  out_rd_byte_out,
-
-    // Skew + systolic array controls
-    output wire        skew_en,
-    output wire        skew_clear,
-    output wire [63:0] pix_skew_in_flat,
+    // 8x8 Systolic Array interface
     output wire        sa_stall,
-    output wire        sa_clear_acc,
-    output wire        sa_drain_en,
-    output wire [7:0]  sa_weight_in,
-    output wire        sa_mac_valid_in,
+    output wire        sa_w_load_en,
+    output wire [63:0] sa_w_top_flat,
+    output wire [63:0] sa_pix_left_flat,
+    input  wire [21:0] sa_vsum_out,
 
-    // Output stage interface
+    // Output stage + packer + skid buffer interface
+    output wire        os_stall,
     output wire        os_in_valid,
-    output wire [2:0]  os_drain_col_sel,
+    output wire [23:0] os_acc_in,
     input  wire        os_out_valid,
-    input  wire [7:0]  os_pixel_out,
-
-    // Output packer & skid status
-    output wire        pack_pix_valid,
     input  wire        pack_pix_ready,
-    output wire [7:0]  pack_pix_data,
     output wire        pack_pix_last,
-    input  wire        skid_m_valid,
-    input  wire        skid_s_ready
+    input  wire        out_valid_top
 );
-    localparam [3:0]
-        S_IDLE       = 4'd0,
-        S_LOAD_KERN  = 4'd1,
-        S_LOAD_IMG   = 4'd2,
-        S_TILE_CLEAR = 4'd3,
-        S_COMPUTE    = 4'd4,
-        S_DRAIN      = 4'd5,
-        S_STREAM_OUT = 4'd6,
-        S_WAIT_IO    = 4'd7,
-        S_DONE       = 4'd8;
+    // -------------------------------------------------------------------------
+    // FSM States
+    // -------------------------------------------------------------------------
+    localparam [2:0]
+        S_IDLE          = 3'd0,
+        S_LOAD_KERN     = 3'd1,
+        S_LOAD_IMG_ROWS = 3'd2,
+        S_LOAD_WEIGHTS  = 3'd3,
+        S_STREAM_ROW    = 3'd4,
+        S_WAIT_OUT      = 3'd5,
+        S_DONE          = 3'd6;
 
-    reg [3:0]  state;
-    reg        rst_done;
-    reg [6:0]  lat_N;
-    reg [4:0]  lat_K;
-    reg [5:0]  lat_O;           // O = N - K + 1 (1..63)
-    reg [6:0]  kern_words_m1;   // ceil(K^2 / 4) - 1
-    reg [10:0] img_words_m1;    // ceil(N^2 / 4) - 1
-    reg [10:0] wr_cnt;
+    reg [2:0] state;
+    reg       rst_done;
 
-    // Tile & strip coordinates
-    reg [5:0]  tile_r, tile_c;  // Top-left of active 8x8 tile (multiples of 8)
+    // Latched job configuration
+    reg [6:0]  lat_N;          // 16..64
+    reg [4:0]  lat_K;          // 2..16
+    reg [5:0]  lat_O;          // N - K + 1 (1..63)
+    reg [4:0]  row_words;      // ceil(N / 4) (4..16)
+    reg        two_tiles;      // 1 if K > 8
 
-    // Compute fetch counters
-    reg [1:0]  phase;           // 0..3 (4 cycles per systolic tick)
-    reg [3:0]  ki;              // 0..K-1
-    reg [4:0]  p_col;           // 0..K+6
-    reg        is_flush;
-    reg [2:0]  flush_cnt;       // 0..6 (7 flush ticks)
-    reg        tick_ready;
-    reg        fetch_done;
-    reg [7:0]  row_pix [0:5];   // Holds rows 0..5 while rows 6..7 arrive
-    reg        inb_a_q, inb_b_q;
-    reg [7:0]  w_latched;
-    reg        w_valid_latched;
-    reg        w_req_valid_q;
+    // Input row-aligner state
+    reg [55:0] align_buf;
+    reg [2:0]  align_cnt;      // 0..7 bytes currently in align_buf
+    reg [10:0] rem_words;      // remaining 32-bit in_data words for current phase
+    reg [6:0]  ld_row;         // current row being written (0..K-1 or 0..N-1)
+    reg [6:0]  ld_col;         // current byte col in row (0..K-1 or 0..N-1)
+    reg [6:0]  target_row;     // stop loading image rows once ld_row == target_row
 
-    // Drain counters & 2-stage coordinate pipeline matching output_stage
-    reg [2:0]  drain_r, drain_c;
-    reg        drain_feeding;
-    reg [1:0]  drain_tail;
-    reg [2:0]  dr_s1, dc_s1, dr_s2, dc_s2, dr_s3, dc_s3;
+    // Row & kernel-tile loop counters
+    reg [5:0]  out_y;          // 0..lat_O-1
+    reg        kt_r;           // 0..1
+    reg        kt_c;           // 0..1
+    reg        weights_loaded; // 1 once K<=8 weights are in the array
+    reg [3:0]  w_step;         // 0..8 for S_LOAD_WEIGHTS
+    reg [4:0]  w_kr_q;         // latched kernel row for S_LOAD_WEIGHTS
 
-    // Stream-out counters (2-phase stall-safe handshake)
-    reg [2:0]  so_r;
-    reg [5:0]  so_c;
-    reg        so_phase;        // 0 = issue SRAM read, 1 = hold pix_valid until ready
+    // Streaming counter & 4-phase pixel feeder
+    reg [6:0]  t_cnt;          // 0 .. 24 + lat_O
+    reg [1:0]  fetch_p_q;      // latched phase (0..3)
+    reg        rd0_valid_q;
+    reg        rd1_valid_q;
+    reg [7:0]  img_rd0_addr_q;
+    reg [7:0]  img_rd1_addr_q;
+    reg [7:0]  kp_rd1_addr_q;
+    reg        kp_rd1_en_q;
 
-    // --- Derived Combinational Signals ---
-    assign ready      = rst_done && (state == S_IDLE);
-    assign done       = (state == S_DONE);
-    assign in_ready   = (state == S_LOAD_KERN) || (state == S_LOAD_IMG);
+    // 8-row 32-bit word buffers (working set for 8 active systolic rows)
+    reg [31:0] row_buf [0:7];
 
-    assign kern_wr_en   = (state == S_LOAD_KERN) && in_valid;
-    assign kern_wr_addr = wr_cnt[5:0];
-    assign img_wr_en    = (state == S_LOAD_IMG)  && in_valid;
-    assign img_wr_addr  = wr_cnt[9:0];
+    // Residual skew shift registers: depth ceil(r/2) = {0, 1, 1, 2, 2, 3, 3, 4}
+    reg [7:0]  sk1_0;
+    reg [7:0]  sk2_0;
+    reg [7:0]  sk3_0, sk3_1;
+    reg [7:0]  sk4_0, sk4_1;
+    reg [7:0]  sk5_0, sk5_1, sk5_2;
+    reg [7:0]  sk6_0, sk6_1, sk6_2;
+    reg [7:0]  sk7_0, sk7_1, sk7_2, sk7_3;
 
-    // Image dual-read address generation (1 multiplier shared by Port A & Port B)
-    wire [7:0]  row_a_ext   = {2'b00, tile_r} + {4'b0000, ki} + {5'b00000, phase, 1'b0};
-    wire [7:0]  row_b_ext   = row_a_ext + 8'd1;
-    wire [7:0]  col_ext     = {2'b00, tile_c} + {3'b000, p_col};
-    wire        do_fetch    = (state == S_COMPUTE) && !fetch_done && !is_flush;
-    wire        inb_a       = do_fetch && (row_a_ext < {1'b0, lat_N}) && (col_ext < {1'b0, lat_N});
-    wire        inb_b       = do_fetch && (row_b_ext < {1'b0, lat_N}) && (col_ext < {1'b0, lat_N});
-    // wire [13:0] base_addr_a = (row_a_ext[6:0] * lat_N) + {7'd0, col_ext[6:0]};
-    // wire [13:0] base_addr_b = base_addr_a + {7'd0, lat_N};
-    wire [11:0] base_addr_a = ({5'd0, row_a_ext[6:0]} * {5'd0, lat_N}) + {5'd0, col_ext[6:0]};
-    wire [11:0] base_addr_b = base_addr_a + {5'd0, lat_N};
+    // 2-stage last-pixel marker aligned with 2-stage output_stage
+    reg        last_s1, last_s2;
+    reg [1:0]  drain_cnt;
 
-    assign img_rd0_en        = inb_a;
-    // assign img_rd0_byte_addr = base_addr_a[11:0];
-    assign img_rd0_byte_addr = base_addr_a;
-    assign img_rd1_en        = inb_b;
-    // assign img_rd1_byte_addr = base_addr_b[11:0];
-    assign img_rd1_byte_addr = base_addr_b;
+    // -------------------------------------------------------------------------
+    // Top-level handshakes
+    // -------------------------------------------------------------------------
+    assign ready = rst_done && (state == S_IDLE);
+    assign done  = (state == S_DONE);
 
-    // Kernel byte read on phase 0 when p_col >= 7 (meeting-cycle invariant)
-    wire        w_req_valid  = do_fetch && (phase == 2'd0) && (p_col >= 5'd7);
-    // wire [4:0]  w_col        = p_col - 5'd7;
-    wire [3:0]  w_col        = p_col[3:0] - 4'd7;
-    // wire [8:0]  kern_baddr   = (ki * lat_K) + {5'd0, w_col[3:0]};
-    wire [7:0]  kern_baddr   = ({4'd0, ki} * {3'd0, lat_K}) + {4'd0, w_col};
-    assign kern_rd_en        = w_req_valid;
-    // assign kern_rd_byte_addr = kern_baddr[7:0];
-    assign kern_rd_byte_addr = kern_baddr;
+    // -------------------------------------------------------------------------
+    // Input Row-Aligner Combinational Logic
+    // -------------------------------------------------------------------------
+    wire       in_load_kern = (state == S_LOAD_KERN);
+    wire       in_load_img  = (state == S_LOAD_IMG_ROWS);
+    wire       in_loading   = in_load_kern || in_load_img;
 
-    // Systolic array + skew stepping
-    wire        sa_compute_step = (state == S_COMPUTE) && (phase == 2'd0) && tick_ready;
-    wire        sa_drain_shift  = (state == S_DRAIN) && drain_feeding && (drain_c == 3'd7);
-    wire [7:0]  p6_cur          = inb_a_q ? img_rd0_byte_out : 8'd0;
-    wire [7:0]  p7_cur          = inb_b_q ? img_rd1_byte_out : 8'd0;
+    wire [6:0] cur_row_len  = in_load_kern ? {2'd0, lat_K} : lat_N;
+    wire [6:0] row_rem      = cur_row_len - ld_col;
+    wire [2:0] need_bytes   = (row_rem >= 7'd4) ? 3'd4 : row_rem[2:0];
 
-    assign sa_clear_acc     = (state == S_TILE_CLEAR);
-    assign skew_clear       = (state == S_TILE_CLEAR);
-    assign skew_en          = sa_compute_step;
-    assign sa_drain_en      = sa_drain_shift;
-    assign sa_stall         = !(sa_compute_step || sa_drain_shift);
-    assign sa_weight_in     = w_valid_latched ? w_latched : 8'd0;
-    assign sa_mac_valid_in  = w_valid_latched;
-    assign pix_skew_in_flat = {p7_cur, p6_cur, row_pix[5], row_pix[4],
-                               row_pix[3], row_pix[2], row_pix[1], row_pix[0]};
+    wire       need_more_rows = in_load_kern ? (ld_row < {2'd0, lat_K})
+                                             : (ld_row < target_row);
 
-    // Output stage & row-strip SRAM writes (discard boundary pixels >= O)
-    assign os_in_valid      = (state == S_DRAIN) && drain_feeding;
-    assign os_drain_col_sel = drain_c;
+    wire       emit_word    = in_loading && need_more_rows && (align_cnt >= need_bytes);
+    wire [2:0] cnt_after_em = emit_word ? (align_cnt - need_bytes) : align_cnt;
+    wire       can_accept   = in_loading && need_more_rows && (rem_words != 11'd0) && (cnt_after_em <= 3'd3);
 
-    wire [6:0] wr_glob_r    = {1'b0, tile_r} + {4'd0, dr_s3};
-    wire [6:0] wr_glob_c    = {1'b0, tile_c} + {4'd0, dc_s3};
-    assign out_wr_en        = (state == S_DRAIN) && os_out_valid &&
-                              (wr_glob_r < {1'b0, lat_O}) && (wr_glob_c < {1'b0, lat_O});
-    assign out_wr_row       = dr_s3;
-    assign out_wr_col       = wr_glob_c[5:0];
-    assign out_wr_byte      = os_pixel_out;
+    assign in_ready = can_accept;
+    wire   take_in  = can_accept && in_valid;
 
-    // Row-strip SRAM reads -> out_packer
-    wire [6:0] so_glob_r    = {1'b0, tile_r} + {4'd0, so_r};
-    wire       so_last_row  = (so_r == 3'd7) || (so_glob_r == ({1'b0, lat_O} - 7'd1));
-    wire       so_last_col  = (so_c == (lat_O - 6'd1));
-    wire       so_last_job  = (so_glob_r == ({1'b0, lat_O} - 7'd1)) && so_last_col;
+    // Padded 32-bit word to write into SRAM
+    reg [31:0] aligned_word;
+    always @(*) begin
+        case (need_bytes)
+            3'd1:    aligned_word = {24'd0, align_buf[7:0]};
+            3'd2:    aligned_word = {16'd0, align_buf[15:0]};
+            3'd3:    aligned_word = {8'd0,  align_buf[23:0]};
+            default: aligned_word = align_buf[31:0];
+        endcase
+    end
 
-    assign out_rd_en        = (state == S_STREAM_OUT);
-    assign out_rd_row       = so_r;
-    assign out_rd_col       = so_c;
-    assign pack_pix_valid   = (state == S_STREAM_OUT) && (so_phase == 1'b1);
-    assign pack_pix_data    = out_rd_byte_out;
-    assign pack_pix_last    = so_last_job;
+    // Shift buffer next state
+    wire [55:0] shifted_buf = emit_word ? (align_buf >> {need_bytes, 3'b000}) : align_buf;
+    wire [55:0] next_buf    = take_in   ? (shifted_buf | ({24'd0, in_data} << {cnt_after_em, 3'b000}))
+                                        : shifted_buf;
+    wire [2:0]  next_cnt    = take_in   ? (cnt_after_em + 3'd4) : cnt_after_em;
 
-    // Helper wires for config latching on start && ready
-    // wire [9:0]  k_sq        = cfg_kernel_size * cfg_kernel_size;
-    // wire [13:0] n_sq        = cfg_image_size * cfg_image_size;
-    // wire [9:0]  k_words     = (k_sq + 10'd3) >> 2;
-    // wire [13:0] n_words     = (n_sq + 14'd3) >> 2;
-    // wire [6:0]  o_calc      = cfg_image_size - {2'b00, cfg_kernel_size} + 7'd1;
-    wire [8:0]  k_sq    = {4'd0, cfg_kernel_size} * {4'd0, cfg_kernel_size};
-    wire [12:0] n_sq    = {6'd0, cfg_image_size}  * {6'd0, cfg_image_size};
-    wire [6:0]  k_words = k_sq[8:2]  + {6'd0,  |k_sq[1:0]};
-    wire [10:0] n_words = n_sq[12:2] + {10'd0, |n_sq[1:0]};
-    wire [5:0]  o_calc  = cfg_image_size[5:0] - {1'b0, cfg_kernel_size} + 6'd1;
+    // -------------------------------------------------------------------------
+    // Stall & Tile Status Signals
+    // -------------------------------------------------------------------------
+    wire is_first_tile = (!two_tiles) || (!kt_r && !kt_c);
+    wire is_last_tile  = (!two_tiles) || (kt_r && kt_c);
+    wire is_last_row   = (out_y == (lat_O - 6'd1));
 
-    integer idx;
+    // Stall compute/output pipeline whenever output_stage holds a valid pixel
+    // and out_packer cannot accept it (downstream out_ready == 0)
+    wire pipe_stall    = os_out_valid && !pack_pix_ready;
+    wire compute_stall = (state == S_STREAM_ROW) && pipe_stall;
+
+    assign sa_stall = compute_stall;
+    assign os_stall = pipe_stall;
+
+    // -------------------------------------------------------------------------
+    // Weight Loading (S_LOAD_WEIGHTS)
+    // -------------------------------------------------------------------------
+    wire [4:0] w_req_kr = {1'b0, kt_r, 3'd0} + (5'd7 - {1'b0, w_step});
+    wire       w_req_en = (state == S_LOAD_WEIGHTS) && (w_step < 4'd8);
+
+    assign sa_w_load_en = (state == S_LOAD_WEIGHTS) && (w_step >= 4'd1);
+
+    wire       w_row_ok   = (w_kr_q < lat_K);
+    wire       w_hi_ok    = ({1'b0, kt_c, 3'd0} + 5'd4) < lat_K;
+    wire [31:0] w_lo_word = w_row_ok ? kp_rd0_data : 32'd0;
+    wire [31:0] w_hi_word = (w_row_ok && w_hi_ok) ? kp_rd1_data : 32'd0;
+
+    // Horizontal flip: PE(r, c) holds W[r][7 - c]
+    assign sa_w_top_flat = {
+        w_lo_word[7:0],   w_lo_word[15:8],  w_lo_word[23:16], w_lo_word[31:24],
+        w_hi_word[7:0],   w_hi_word[15:8],  w_hi_word[23:16], w_hi_word[31:24]
+    };
+
+    // -------------------------------------------------------------------------
+    // 4-Phase Image SRAM Fetcher & Output Stream Control (S_STREAM_ROW)
+    // -------------------------------------------------------------------------
+    wire [1:0] fetch_p    = t_cnt[1:0];
+    wire [4:0] fetch_w_rel = t_cnt[6:2];
+    wire [4:0] fetch_w_abs = {3'd0, kt_c, 1'b0} + fetch_w_rel;
+
+    wire [6:0] base_row   = {1'b0, out_y} + {3'd0, kt_r, 3'd0};
+    wire [6:0] req_row_a  = base_row + {4'd0, fetch_p, 1'b0};
+    wire [6:0] req_row_b  = req_row_a + 7'd1;
+
+    wire       req_a_ok   = (req_row_a < target_row) && (fetch_w_abs < row_words);
+    wire       req_b_ok   = (req_row_b < target_row) && (fetch_w_abs < row_words);
+
+    wire [7:0] req_addr_a = {req_row_a[3:0], fetch_w_abs[3:0]};
+    wire [7:0] req_addr_b = {req_row_b[3:0], fetch_w_abs[3:0]};
+
+    // Image SRAM port muxing (hold previous read address when stalled so OpenRAM dout stays valid)
+    assign img_wr_en    = in_load_img && emit_word;
+    assign img_wr_addr  = {ld_row[3:0], ld_col[5:2]};
+    assign img_wr_data  = aligned_word;
+
+    assign img_rd0_en   = (state == S_STREAM_ROW) && (compute_stall ? rd0_valid_q : req_a_ok);
+    assign img_rd0_addr = compute_stall ? img_rd0_addr_q : req_addr_a;
+    assign img_rd1_en   = (state == S_STREAM_ROW) && (compute_stall ? rd1_valid_q : req_b_ok);
+    assign img_rd1_addr = compute_stall ? img_rd1_addr_q : req_addr_b;
+
+    // Unskewed byte selection from row_buf[0..7]
+    wire [1:0] bidx_p0 = t_cnt[1:0] - 2'd2; // rows 0, 1
+    wire [1:0] bidx_p1 = t_cnt[1:0] - 2'd3; // rows 2, 3
+    wire [1:0] bidx_p2 = t_cnt[1:0];        // rows 4, 5
+    wire [1:0] bidx_p3 = t_cnt[1:0] - 2'd1; // rows 6, 7
+
+    wire [7:0] raw_pix0 = row_buf[0][{bidx_p0, 3'b000} +: 8];
+    wire [7:0] raw_pix1 = row_buf[1][{bidx_p0, 3'b000} +: 8];
+    wire [7:0] raw_pix2 = row_buf[2][{bidx_p1, 3'b000} +: 8];
+    wire [7:0] raw_pix3 = row_buf[3][{bidx_p1, 3'b000} +: 8];
+    wire [7:0] raw_pix4 = row_buf[4][{bidx_p2, 3'b000} +: 8];
+    wire [7:0] raw_pix5 = row_buf[5][{bidx_p2, 3'b000} +: 8];
+    wire [7:0] raw_pix6 = row_buf[6][{bidx_p3, 3'b000} +: 8];
+    wire [7:0] raw_pix7 = row_buf[7][{bidx_p3, 3'b000} +: 8];
+
+    // Left-edge skewed pixel inputs to 8x8 systolic array
+    assign sa_pix_left_flat = {
+        sk7_3, sk6_2, sk5_2, sk4_1, sk3_1, sk2_0, sk1_0, raw_pix0
+    };
+
+    // Output valid window: t_cnt = 25 .. 24 + lat_O (exact latency of PE(7,7).vsum_out)
+    wire [6:0] t_last_out   = 7'd24 + {1'b0, lat_O};
+    wire       out_pix_fire = (state == S_STREAM_ROW) && (t_cnt >= 7'd25) && (t_cnt <= t_last_out);
+    wire [5:0] out_x        = t_cnt[5:0] - 6'd25; // 0 .. lat_O - 1
+
+    // Psum read window (1 cycle ahead of out_pix_fire): t_cnt = 24 .. 23 + lat_O
+    wire       psum_rd_fire = (state == S_STREAM_ROW) && !is_first_tile &&
+                              (t_cnt >= 7'd24) && (t_cnt < t_last_out);
+    wire [5:0] psum_rd_x    = t_cnt[5:0] - 6'd24;
+
+    // Single 24-bit in-place psum accumulator for K > 8
+    wire [23:0] prev_psum   = is_first_tile ? 24'd0 : kp_rd1_data[23:0];
+    wire [23:0] total_psum  = prev_psum + {2'd0, sa_vsum_out};
+
+    // Kernel + Psum SRAM (u_sram_kp) port muxing
+    wire       psum_wr_fire = out_pix_fire && !is_last_tile && !compute_stall;
+
+    assign kp_wr_en    = (in_load_kern && emit_word) || psum_wr_fire;
+    assign kp_wr_addr  = in_load_kern ? {2'b00, ld_row[3:0], ld_col[3:2]}
+                                      : {2'b01, out_x};
+    assign kp_wr_data  = in_load_kern ? aligned_word : {8'd0, total_psum};
+
+    assign kp_rd0_en   = w_req_en;
+    assign kp_rd0_addr = {2'b00, w_req_kr[3:0], kt_c, 1'b0};
+
+    assign kp_rd1_en   = w_req_en ||
+                         ((state == S_STREAM_ROW) && (compute_stall ? kp_rd1_en_q : psum_rd_fire));
+    assign kp_rd1_addr = w_req_en      ? {2'b00, w_req_kr[3:0], kt_c, 1'b1}
+                       : compute_stall ? kp_rd1_addr_q
+                                       : {2'b01, psum_rd_x};
+
+    // Drive output_stage on the last kernel tile
+    assign os_in_valid   = out_pix_fire && is_last_tile;
+    assign os_acc_in     = total_psum;
+    assign pack_pix_last = last_s2;
+
+    // -------------------------------------------------------------------------
+    // Helper calculations for start
+    // -------------------------------------------------------------------------
+    wire [9:0]  start_k_sq      = {5'd0, cfg_kernel_size} * {5'd0, cfg_kernel_size};
+    wire [9:0]  start_k_sq_p3   = start_k_sq + 10'd3;
+    wire [7:0]  start_k_words   = start_k_sq_p3[9:2];
+
+    wire [13:0] lat_n_sq        = {7'd0, lat_N} * {7'd0, lat_N};
+    wire [13:0] lat_n_sq_p3     = lat_n_sq + 14'd3;
+    wire [10:0] img_total_words = lat_n_sq_p3[12:2];
+
+    wire [6:0]  start_n_p3      = cfg_image_size + 7'd3;
+    wire [6:0]  start_o_full    = cfg_image_size - {2'd0, cfg_kernel_size} + 7'd1;
+
+    // Unused bit tie-off for 0 Verilator warnings
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire _unused_ok = &{1'b0,
+        start_k_sq_p3[1:0], lat_n_sq_p3[13], lat_n_sq_p3[1:0],
+        start_n_p3[1:0], start_o_full[6], kp_rd1_data[31:24]
+    };
+    /* verilator lint_on UNUSEDSIGNAL */
+
+    // -------------------------------------------------------------------------
+    // Sequential FSM & Datapath Registers
+    // -------------------------------------------------------------------------
+    integer i;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            state           <= S_IDLE;
-            rst_done        <= 1'b0;
-            lat_N           <= 7'd0; lat_K <= 5'd0; lat_O <= 6'd0;
-            lat_scale       <= 8'd0; lat_shift <= 5'd0;
-            kern_words_m1   <= 7'd0; img_words_m1 <= 11'd0; wr_cnt <= 11'd0;
-            tile_r          <= 6'd0; tile_c <= 6'd0;
-            phase           <= 2'd0; ki <= 4'd0; p_col <= 5'd0;
-            is_flush        <= 1'b0; flush_cnt <= 3'd0;
-            tick_ready      <= 1'b0; fetch_done <= 1'b0;
-            inb_a_q         <= 1'b0; inb_b_q <= 1'b0;
-            w_latched       <= 8'd0; w_valid_latched <= 1'b0; w_req_valid_q <= 1'b0;
-            drain_r         <= 3'd0; drain_c <= 3'd0; drain_feeding <= 1'b0; drain_tail <= 2'd0;
-            dr_s1           <= 3'd0; dr_s2 <= 3'd0; dc_s1 <= 3'd0; dc_s2 <= 3'd0;
-            dr_s3 <= 3'd0; dc_s3 <= 3'd0;
-            so_r            <= 3'd0; so_c <= 6'd0; so_phase <= 1'b0;
-            for (idx = 0; idx < 6; idx = idx + 1) row_pix[idx] <= 8'd0;
+            rst_done       <= 1'b0;
+            state          <= S_IDLE;
+            lat_N          <= 7'd0;
+            lat_K          <= 5'd0;
+            lat_O          <= 6'd0;
+            lat_scale      <= 8'd0;
+            lat_shift      <= 5'd0;
+            row_words      <= 5'd0;
+            two_tiles      <= 1'b0;
+            align_buf      <= 56'd0;
+            align_cnt      <= 3'd0;
+            rem_words      <= 11'd0;
+            ld_row         <= 7'd0;
+            ld_col         <= 7'd0;
+            target_row     <= 7'd0;
+            out_y          <= 6'd0;
+            kt_r           <= 1'b0;
+            kt_c           <= 1'b0;
+            weights_loaded <= 1'b0;
+            w_step         <= 4'd0;
+            w_kr_q         <= 5'd0;
+            t_cnt          <= 7'd0;
+            fetch_p_q      <= 2'd0;
+            rd0_valid_q    <= 1'b0;
+            rd1_valid_q    <= 1'b0;
+            img_rd0_addr_q <= 8'd0;
+            img_rd1_addr_q <= 8'd0;
+            kp_rd1_addr_q  <= 8'd0;
+            kp_rd1_en_q    <= 1'b0;
+            for (i = 0; i < 8; i = i + 1) begin
+                row_buf[i] <= 32'd0;
+            end
+            sk1_0 <= 8'd0;
+            sk2_0 <= 8'd0;
+            sk3_0 <= 8'd0; sk3_1 <= 8'd0;
+            sk4_0 <= 8'd0; sk4_1 <= 8'd0;
+            sk5_0 <= 8'd0; sk5_1 <= 8'd0; sk5_2 <= 8'd0;
+            sk6_0 <= 8'd0; sk6_1 <= 8'd0; sk6_2 <= 8'd0;
+            sk7_0 <= 8'd0; sk7_1 <= 8'd0; sk7_2 <= 8'd0; sk7_3 <= 8'd0;
+            last_s1   <= 1'b0;
+            last_s2   <= 1'b0;
+            drain_cnt <= 2'd0;
         end else begin
-            rst_done      <= 1'b1;
-            // Default 1-cycle alignment captures
-            inb_a_q       <= inb_a;
-            inb_b_q       <= inb_b;
-            w_req_valid_q <= w_req_valid;
+            rst_done <= 1'b1;
 
-            // Coordinate pipeline tracking output_stage (2 stages)
-            dr_s1 <= drain_r; dc_s1 <= drain_c;
-            dr_s2 <= dr_s1;   dc_s2 <= dc_s1;
-            dr_s3 <= dr_s2;   dc_s3 <= dc_s2;
+            // Advance 2-stage last-pixel marker in lockstep with output_stage
+            if (!pipe_stall) begin
+                last_s1 <= out_pix_fire && is_last_tile && is_last_row && (t_cnt == t_last_out);
+                last_s2 <= last_s1;
+            end
 
             case (state)
                 S_IDLE: begin
-                    if (start && rst_done) begin
-                        lat_N         <= cfg_image_size;
-                        lat_K         <= cfg_kernel_size;
-                        lat_O         <= o_calc;
-                        lat_scale     <= cfg_scale;
-                        lat_shift     <= cfg_shift;
-                        kern_words_m1 <= k_words - 7'd1;
-                        img_words_m1  <= n_words - 11'd1;
-                        wr_cnt        <= 11'd0;
-                        tile_r        <= 6'd0;
-                        tile_c        <= 6'd0;
-                        state         <= S_LOAD_KERN;
+                    if (rst_done && start) begin
+                        lat_N          <= cfg_image_size;
+                        lat_K          <= cfg_kernel_size;
+                        lat_O          <= start_o_full[5:0];
+                        lat_scale      <= cfg_scale;
+                        lat_shift      <= cfg_shift;
+                        row_words      <= start_n_p3[6:2];
+                        two_tiles      <= (cfg_kernel_size > 5'd8);
+                        align_buf      <= 56'd0;
+                        align_cnt      <= 3'd0;
+                        rem_words      <= {3'd0, start_k_words};
+                        ld_row         <= 7'd0;
+                        ld_col         <= 7'd0;
+                        target_row     <= {2'd0, cfg_kernel_size};
+                        out_y          <= 6'd0;
+                        kt_r           <= 1'b0;
+                        kt_c           <= 1'b0;
+                        weights_loaded <= 1'b0;
+                        state          <= S_LOAD_KERN;
                     end
                 end
 
                 S_LOAD_KERN: begin
-                    if (in_valid) begin
-                        if (wr_cnt == {4'd0, kern_words_m1}) begin
-                            wr_cnt <= 11'd0;
-                            state  <= S_LOAD_IMG;
+                    if (emit_word || take_in) begin
+                        align_buf <= next_buf;
+                        align_cnt <= next_cnt;
+                    end
+                    if (take_in) begin
+                        rem_words <= rem_words - 11'd1;
+                    end
+                    if (emit_word) begin
+                        if (ld_col + {4'd0, need_bytes} >= {2'd0, lat_K}) begin
+                            ld_col <= 7'd0;
+                            if (ld_row + 7'd1 == {2'd0, lat_K}) begin
+                                // Kernel completely loaded; start loading first K image rows
+                                ld_row    <= 7'd0;
+                                align_buf <= 56'd0;
+                                align_cnt <= 3'd0;
+                                rem_words <= img_total_words;
+                                state     <= S_LOAD_IMG_ROWS;
+                            end else begin
+                                ld_row <= ld_row + 7'd1;
+                            end
                         end else begin
-                            wr_cnt <= wr_cnt + 11'd1;
+                            ld_col <= ld_col + 7'd4;
                         end
                     end
                 end
 
-                S_LOAD_IMG: begin
-                    if (in_valid) begin
-                        if (wr_cnt == img_words_m1) begin
-                            wr_cnt <= 11'd0;
-                            state  <= S_TILE_CLEAR;
-                        end else begin
-                            wr_cnt <= wr_cnt + 11'd1;
-                        end
+                S_LOAD_IMG_ROWS: begin
+                    if (emit_word || take_in) begin
+                        align_buf <= next_buf;
+                        align_cnt <= next_cnt;
                     end
-                end
-
-                S_TILE_CLEAR: begin
-                    phase           <= 2'd0;
-                    ki              <= 4'd0;
-                    p_col           <= 5'd0;
-                    is_flush        <= 1'b0;
-                    flush_cnt       <= 3'd0;
-                    tick_ready      <= 1'b0;
-                    fetch_done      <= 1'b0;
-                    w_valid_latched <= 1'b0;
-                    state           <= S_COMPUTE;
-                end
-
-                S_COMPUTE: begin
-                    // Capture SRAM read responses 1 cycle after request
-                    if (phase == 2'd1) begin
-                        row_pix[0]      <= inb_a_q ? img_rd0_byte_out : 8'd0;
-                        row_pix[1]      <= inb_b_q ? img_rd1_byte_out : 8'd0;
-                        w_latched       <= kern_rd_byte_out;
-                        w_valid_latched <= w_req_valid_q;
-                    end else if (phase == 2'd2) begin
-                        row_pix[2]      <= inb_a_q ? img_rd0_byte_out : 8'd0;
-                        row_pix[3]      <= inb_b_q ? img_rd1_byte_out : 8'd0;
-                    end else if (phase == 2'd3) begin
-                        row_pix[4]      <= inb_a_q ? img_rd0_byte_out : 8'd0;
-                        row_pix[5]      <= inb_b_q ? img_rd1_byte_out : 8'd0;
+                    if (take_in) begin
+                        rem_words <= rem_words - 11'd1;
                     end
-
-                    if (phase == 2'd0 && fetch_done) begin
-                        // Final flush tick stepped on this clock edge -> enter drain
-                        drain_r       <= 3'd7;
-                        drain_c       <= 3'd0;
-                        drain_feeding <= 1'b1;
-                        drain_tail    <= 2'd0;
-                        state         <= S_DRAIN;
-                    end else if (phase == 2'd3) begin
-                        phase      <= 2'd0;
-                        tick_ready <= 1'b1;
-                        if (!is_flush) begin
-                            if (p_col == (lat_K + 5'd6)) begin
-                                p_col <= 5'd0;
-                                if ({1'b0, ki} == (lat_K - 5'd1)) begin
-                                    is_flush  <= 1'b1;
-                                    flush_cnt <= 3'd0;
+                    if (emit_word) begin
+                        if (ld_col + {4'd0, need_bytes} >= lat_N) begin
+                            ld_col <= 7'd0;
+                            ld_row <= ld_row + 7'd1;
+                            if (ld_row + 7'd1 == target_row) begin
+                                // All required image rows for current out_y are in u_sram_img
+                                if (!two_tiles && weights_loaded) begin
+                                    t_cnt       <= 7'd0;
+                                    rd0_valid_q <= 1'b0;
+                                    rd1_valid_q <= 1'b0;
+                                    kp_rd1_en_q <= 1'b0;
+                                    state       <= S_STREAM_ROW;
                                 end else begin
-                                    ki <= ki + 4'd1;
+                                    w_step <= 4'd0;
+                                    state  <= S_LOAD_WEIGHTS;
                                 end
-                            end else begin
-                                p_col <= p_col + 5'd1;
                             end
                         end else begin
-                            if (flush_cnt == 3'd6)
-                                fetch_done <= 1'b1;
-                            else
-                                flush_cnt  <= flush_cnt + 3'd1;
-                        end
-                    end else begin
-                        phase <= phase + 2'd1;
-                    end
-                end
-
-                S_DRAIN: begin
-                    if (drain_feeding) begin
-                        if (drain_c == 3'd7) begin
-                            drain_c <= 3'd0;
-                            if (drain_r == 3'd0) begin
-                                drain_feeding <= 1'b0;
-                                drain_tail    <= 2'd3;
-                            end else begin
-                                drain_r <= drain_r - 3'd1;
-                            end
-                        end else begin
-                            drain_c <= drain_c + 3'd1;
-                        end
-                    end else if (drain_tail != 2'd0) begin
-                        drain_tail <= drain_tail - 2'd1;
-                    end else begin
-                        // Tile finished: advance horizontally or stream completed 8-row strip
-                        if (({1'b0, tile_c} + 7'd8) < {1'b0, lat_O}) begin
-                            tile_c <= tile_c + 6'd8;
-                            state  <= S_TILE_CLEAR;
-                        end else begin
-                            so_r     <= 3'd0;
-                            so_c     <= 6'd0;
-                            so_phase <= 1'b0;
-                            state    <= S_STREAM_OUT;
+                            ld_col <= ld_col + 7'd4;
                         end
                     end
                 end
 
-                S_STREAM_OUT: begin
-                    if (so_phase == 1'b0) begin
-                        so_phase <= 1'b1;
-                    end else if (pack_pix_ready) begin
-                        so_phase <= 1'b0;
-                        if (so_last_col) begin
-                            so_c <= 6'd0;
-                            if (so_last_row) begin
-                                if (({1'b0, tile_r} + 7'd8) < {1'b0, lat_O}) begin
-                                    tile_r <= tile_r + 6'd8;
-                                    tile_c <= 6'd0;
-                                    state  <= S_TILE_CLEAR;
+                S_LOAD_WEIGHTS: begin
+                    w_kr_q <= w_req_kr;
+                    if (w_step == 4'd8) begin
+                        weights_loaded <= 1'b1;
+                        t_cnt          <= 7'd0;
+                        rd0_valid_q    <= 1'b0;
+                        rd1_valid_q    <= 1'b0;
+                        kp_rd1_en_q    <= 1'b0;
+                        state          <= S_STREAM_ROW;
+                    end else begin
+                        w_step <= w_step + 4'd1;
+                    end
+                end
+
+                S_STREAM_ROW: begin
+                    if (!compute_stall) begin
+                        // Capture previous cycle's image SRAM reads into row_buf
+                        if (t_cnt != 7'd0) begin
+                            row_buf[{fetch_p_q, 1'b0}] <= rd0_valid_q ? img_rd0_data : 32'd0;
+                            row_buf[{fetch_p_q, 1'b1}] <= rd1_valid_q ? img_rd1_data : 32'd0;
+                        end
+
+                        // Latch current request metadata for next cycle
+                        fetch_p_q      <= fetch_p;
+                        rd0_valid_q    <= req_a_ok;
+                        rd1_valid_q    <= req_b_ok;
+                        img_rd0_addr_q <= req_addr_a;
+                        img_rd1_addr_q <= req_addr_b;
+                        kp_rd1_en_q    <= psum_rd_fire;
+                        kp_rd1_addr_q  <= {2'b01, psum_rd_x};
+
+                        // Advance residual skew registers
+                        sk1_0 <= raw_pix1;
+                        sk2_0 <= raw_pix2;
+                        sk3_0 <= raw_pix3; sk3_1 <= sk3_0;
+                        sk4_0 <= raw_pix4; sk4_1 <= sk4_0;
+                        sk5_0 <= raw_pix5; sk5_1 <= sk5_0; sk5_2 <= sk5_1;
+                        sk6_0 <= raw_pix6; sk6_1 <= sk6_0; sk6_2 <= sk6_1;
+                        sk7_0 <= raw_pix7; sk7_1 <= sk7_0; sk7_2 <= sk7_1; sk7_3 <= sk7_2;
+
+                        if (t_cnt == t_last_out) begin
+                            // Finished streaming this kernel tile for out_y
+                            if (!is_last_tile) begin
+                                // Advance to next kernel tile (0,0)->(0,1)->(1,0)->(1,1)
+                                if (!kt_c) begin
+                                    kt_c <= 1'b1;
                                 end else begin
-                                    state  <= S_WAIT_IO;
+                                    kt_c <= 1'b0;
+                                    kt_r <= 1'b1;
                                 end
+                                w_step <= 4'd0;
+                                state  <= S_LOAD_WEIGHTS;
+                            end else if (!is_last_row) begin
+                                // Advance to next output row & load 1 new image row
+                                out_y      <= out_y + 6'd1;
+                                kt_r       <= 1'b0;
+                                kt_c       <= 1'b0;
+                                target_row <= target_row + 7'd1;
+                                state      <= S_LOAD_IMG_ROWS;
                             end else begin
-                                so_r <= so_r + 3'd1;
+                                // All output rows finished; drain output_stage + skid_buffer
+                                drain_cnt <= 2'd2;
+                                state     <= S_WAIT_OUT;
                             end
                         end else begin
-                            so_c <= so_c + 6'd1;
+                            t_cnt <= t_cnt + 7'd1;
                         end
                     end
                 end
 
-                S_WAIT_IO: begin
-                    // Wait until skid_buffer is completely drained (strict TB done rule)
-                    if (!skid_m_valid && skid_s_ready)
-                        state <= S_DONE;
+                S_WAIT_OUT: begin
+                    if (!pipe_stall) begin
+                        if (drain_cnt != 2'd0) begin
+                            drain_cnt <= drain_cnt - 2'd1;
+                        end else if (!out_valid_top) begin
+                            state <= S_DONE;
+                        end
+                    end
                 end
 
                 S_DONE: begin
