@@ -70,6 +70,19 @@ module conv_accel (
         endcase
     end
 
+    reg        os_v_pipe;
+    reg [23:0] os_acc_pipe;
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            os_v_pipe   <= 1'b0;
+            os_acc_pipe <= 24'd0;
+        end else begin
+            os_v_pipe   <= os_in_valid;
+            os_acc_pipe <= os_in_valid ? os_acc_mux : 24'd0;
+        end
+    end
+
     controller u_ctrl (
         .clk(clk), .rst_n(rst_n),
         .cfg_image_size(cfg_image_size), .cfg_kernel_size(cfg_kernel_size),
@@ -126,7 +139,7 @@ module conv_accel (
 
     output_stage u_out_stg (
         .clk(clk), .rst_n(rst_n), .stall(1'b0),
-        .in_valid(os_in_valid), .acc_in(os_acc_mux),
+        .in_valid(os_v_pipe), .acc_in(os_acc_pipe),
         .cfg_scale(lat_scale), .cfg_shift(lat_shift),
         .out_valid(os_out_valid), .pixel_out(os_pixel_out)
     );

@@ -78,6 +78,7 @@ module mem_subsys (
     wire       b1_csb1   = !(!img_wr_en && img_rd1_en && rd1_bank);
     wire [31:0] b1_dout0, b1_dout1;
 
+    /* verilator lint_off PINMISSING */
     sky130_sram_2kbyte_1rw1r_32x512_8 u_img_sram0 (
         .clk0   (clk),
         .csb0   (b0_csb0),
@@ -105,6 +106,7 @@ module mem_subsys (
         .addr1  (rd1_baddr),
         .dout1  (b1_dout1)
     );
+    /* verilator lint_on PINMISSING */
 
     // 1-cycle alignment registers (6 FFs)
     reg       rd0_bank_q, rd1_bank_q;
@@ -153,6 +155,7 @@ module mem_subsys (
     wire [31:0] kern_dout1;
     reg  [1:0]  kern_off_q;
 
+    /* verilator lint_off PINMISSING */
     sky130_sram_1kbyte_1rw1r_32x256_8 u_kern_sram (
         .clk0   (clk),
         .csb0   (!kern_wr_en),
@@ -166,6 +169,7 @@ module mem_subsys (
         .addr1  ({2'b00, kern_rd_byte_addr[7:2]}),
         .dout1  (kern_dout1)
     );
+    /* verilator lint_on PINMISSING */
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)
@@ -191,6 +195,7 @@ module mem_subsys (
     wire [3:0]  out_wmask = (4'b0001 << out_wr_col[1:0]);
     reg  [1:0]  out_off_q;
 
+    /* verilator lint_off PINMISSING */
     sky130_sram_1kbyte_1rw1r_32x256_8 u_out_sram (
         .clk0   (clk),
         .csb0   (!out_wr_en),
@@ -204,6 +209,7 @@ module mem_subsys (
         .addr1  ({1'b0, out_rd_row, out_rd_col[5:2]}),
         .dout1  (out_dout1)
     );
+    /* verilator lint_on PINMISSING */
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n)

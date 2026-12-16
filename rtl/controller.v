@@ -111,7 +111,7 @@ module controller (
     reg [2:0]  drain_r, drain_c;
     reg        drain_feeding;
     reg [1:0]  drain_tail;
-    reg [2:0]  dr_s1, dr_s2, dc_s1, dc_s2;
+    reg [2:0]  dr_s1, dc_s1, dr_s2, dc_s2, dr_s3, dc_s3;
 
     // Stream-out counters (2-phase stall-safe handshake)
     reg [2:0]  so_r;
@@ -135,20 +135,27 @@ module controller (
     wire        do_fetch    = (state == S_COMPUTE) && !fetch_done && !is_flush;
     wire        inb_a       = do_fetch && (row_a_ext < {1'b0, lat_N}) && (col_ext < {1'b0, lat_N});
     wire        inb_b       = do_fetch && (row_b_ext < {1'b0, lat_N}) && (col_ext < {1'b0, lat_N});
-    wire [13:0] base_addr_a = (row_a_ext[6:0] * lat_N) + {7'd0, col_ext[6:0]};
-    wire [13:0] base_addr_b = base_addr_a + {7'd0, lat_N};
+    // wire [13:0] base_addr_a = (row_a_ext[6:0] * lat_N) + {7'd0, col_ext[6:0]};
+    // wire [13:0] base_addr_b = base_addr_a + {7'd0, lat_N};
+    wire [11:0] base_addr_a = ({5'd0, row_a_ext[6:0]} * {5'd0, lat_N}) + {5'd0, col_ext[6:0]};
+    wire [11:0] base_addr_b = base_addr_a + {5'd0, lat_N};
 
     assign img_rd0_en        = inb_a;
-    assign img_rd0_byte_addr = base_addr_a[11:0];
+    // assign img_rd0_byte_addr = base_addr_a[11:0];
+    assign img_rd0_byte_addr = base_addr_a;
     assign img_rd1_en        = inb_b;
-    assign img_rd1_byte_addr = base_addr_b[11:0];
+    // assign img_rd1_byte_addr = base_addr_b[11:0];
+    assign img_rd1_byte_addr = base_addr_b;
 
     // Kernel byte read on phase 0 when p_col >= 7 (meeting-cycle invariant)
     wire        w_req_valid  = do_fetch && (phase == 2'd0) && (p_col >= 5'd7);
-    wire [4:0]  w_col        = p_col - 5'd7;
-    wire [8:0]  kern_baddr   = (ki * lat_K) + {5'd0, w_col[3:0]};
+    // wire [4:0]  w_col        = p_col - 5'd7;
+    wire [3:0]  w_col        = p_col[3:0] - 4'd7;
+    // wire [8:0]  kern_baddr   = (ki * lat_K) + {5'd0, w_col[3:0]};
+    wire [7:0]  kern_baddr   = ({4'd0, ki} * {3'd0, lat_K}) + {4'd0, w_col};
     assign kern_rd_en        = w_req_valid;
-    assign kern_rd_byte_addr = kern_baddr[7:0];
+    // assign kern_rd_byte_addr = kern_baddr[7:0];
+    assign kern_rd_byte_addr = kern_baddr;
 
     // Systolic array + skew stepping
     wire        sa_compute_step = (state == S_COMPUTE) && (phase == 2'd0) && tick_ready;
@@ -170,11 +177,11 @@ module controller (
     assign os_in_valid      = (state == S_DRAIN) && drain_feeding;
     assign os_drain_col_sel = drain_c;
 
-    wire [6:0] wr_glob_r    = {1'b0, tile_r} + {4'd0, dr_s2};
-    wire [6:0] wr_glob_c    = {1'b0, tile_c} + {4'd0, dc_s2};
+    wire [6:0] wr_glob_r    = {1'b0, tile_r} + {4'd0, dr_s3};
+    wire [6:0] wr_glob_c    = {1'b0, tile_c} + {4'd0, dc_s3};
     assign out_wr_en        = (state == S_DRAIN) && os_out_valid &&
                               (wr_glob_r < {1'b0, lat_O}) && (wr_glob_c < {1'b0, lat_O});
-    assign out_wr_row       = dr_s2;
+    assign out_wr_row       = dr_s3;
     assign out_wr_col       = wr_glob_c[5:0];
     assign out_wr_byte      = os_pixel_out;
 
@@ -192,11 +199,16 @@ module controller (
     assign pack_pix_last    = so_last_job;
 
     // Helper wires for config latching on start && ready
-    wire [9:0]  k_sq        = cfg_kernel_size * cfg_kernel_size;
-    wire [13:0] n_sq        = cfg_image_size * cfg_image_size;
-    wire [9:0]  k_words     = (k_sq + 10'd3) >> 2;
-    wire [13:0] n_words     = (n_sq + 14'd3) >> 2;
-    wire [6:0]  o_calc      = cfg_image_size - {2'b00, cfg_kernel_size} + 7'd1;
+    // wire [9:0]  k_sq        = cfg_kernel_size * cfg_kernel_size;
+    // wire [13:0] n_sq        = cfg_image_size * cfg_image_size;
+    // wire [9:0]  k_words     = (k_sq + 10'd3) >> 2;
+    // wire [13:0] n_words     = (n_sq + 14'd3) >> 2;
+    // wire [6:0]  o_calc      = cfg_image_size - {2'b00, cfg_kernel_size} + 7'd1;
+    wire [8:0]  k_sq    = {4'd0, cfg_kernel_size} * {4'd0, cfg_kernel_size};
+    wire [12:0] n_sq    = {6'd0, cfg_image_size}  * {6'd0, cfg_image_size};
+    wire [6:0]  k_words = k_sq[8:2]  + {6'd0,  |k_sq[1:0]};
+    wire [10:0] n_words = n_sq[12:2] + {10'd0, |n_sq[1:0]};
+    wire [5:0]  o_calc  = cfg_image_size[5:0] - {1'b0, cfg_kernel_size} + 6'd1;
 
     integer idx;
     always @(posedge clk or negedge rst_n) begin
@@ -214,6 +226,7 @@ module controller (
             w_latched       <= 8'd0; w_valid_latched <= 1'b0; w_req_valid_q <= 1'b0;
             drain_r         <= 3'd0; drain_c <= 3'd0; drain_feeding <= 1'b0; drain_tail <= 2'd0;
             dr_s1           <= 3'd0; dr_s2 <= 3'd0; dc_s1 <= 3'd0; dc_s2 <= 3'd0;
+            dr_s3 <= 3'd0; dc_s3 <= 3'd0;
             so_r            <= 3'd0; so_c <= 6'd0; so_phase <= 1'b0;
             for (idx = 0; idx < 6; idx = idx + 1) row_pix[idx] <= 8'd0;
         end else begin
@@ -226,17 +239,18 @@ module controller (
             // Coordinate pipeline tracking output_stage (2 stages)
             dr_s1 <= drain_r; dc_s1 <= drain_c;
             dr_s2 <= dr_s1;   dc_s2 <= dc_s1;
+            dr_s3 <= dr_s2;   dc_s3 <= dc_s2;
 
             case (state)
                 S_IDLE: begin
                     if (start && rst_done) begin
                         lat_N         <= cfg_image_size;
                         lat_K         <= cfg_kernel_size;
-                        lat_O         <= o_calc[5:0];
+                        lat_O         <= o_calc;
                         lat_scale     <= cfg_scale;
                         lat_shift     <= cfg_shift;
-                        kern_words_m1 <= k_words[6:0] - 7'd1;
-                        img_words_m1  <= n_words[10:0] - 11'd1;
+                        kern_words_m1 <= k_words - 7'd1;
+                        img_words_m1  <= n_words - 11'd1;
                         wr_cnt        <= 11'd0;
                         tile_r        <= 6'd0;
                         tile_c        <= 6'd0;
@@ -332,7 +346,7 @@ module controller (
                             drain_c <= 3'd0;
                             if (drain_r == 3'd0) begin
                                 drain_feeding <= 1'b0;
-                                drain_tail    <= 2'd2; // 2 cycles to flush output_stage
+                                drain_tail    <= 2'd3;
                             end else begin
                                 drain_r <= drain_r - 3'd1;
                             end
