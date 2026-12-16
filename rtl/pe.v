@@ -1,58 +1,71 @@
-// pe.v - 2D Weight-Stationary Processing Element (Kung 1982)
-// Strictly identical across all 64 PEs in the 8x8 systolic array.
-// - Weights shift top-to-bottom (1 hop/cycle) when w_load_en=1.
-// - Pixels move left-to-right at 2 cycles/hop (pix_d1 -> pix_out).
-// - Horizontal partial sums move left-to-right at 1 cycle/hop (19-bit exact).
-// - Vertical partial sums move top-to-bottom at 1 cycle/hop (22-bit exact).
+// pe.v - Weight-Stationary Processing Element (identical in all 64 positions)
+//
+// Dataflow (see docs/design.md, "Compute core"):
+//   - The weight stays in the PE (w_act).  A second register (w_sh) receives the
+//     weight of the NEXT kernel tile through a top-to-bottom shift chain while the
+//     current tile computes; it is copied into w_act when the switch token passes.
+//   - The pixel moves one PE per cycle (pix_in -> pix_out, one register).
+//   - The partial sum moves one PE per cycle in the opposite direction
+//     (sum_out = sum_in + pix_in * w_act, one register).  The array chains the
+//     sums of all 64 PEs, so every MAC of an output pixel happens in the array.
+//   - The switch token moves with the partial sums (one register per PE).
+//
+// Flip-flops per PE: w_act 8 + w_sh 8 + pix 8 + sum 24 + token 1 = 49.
+// Sum width: 24 bits holds the largest full sum, 256 * 255 * 255 = 16,646,400.
 
 module pe (
     input  wire        clk,
-    input  wire        rst_n,      // Async active-low reset
+    input  wire        rst_n,      // asynchronous, active-low
 
-    // Global control
-    input  wire        stall,      // 1 = freeze all PE registers
-    input  wire        w_load_en,  // 1 = shift weights top -> bottom
+    input  wire        stall,      // 1 = hold pixel, sum, token and active weight
+    input  wire        sh_shift,   // 1 = shift the shadow weight chain one row down
 
-    // Vertical weight shift chain (Top -> Bottom)
-    input  wire [7:0]  w_in,
-    output wire [7:0]  w_out,
+    // Shadow weight chain (top -> bottom)
+    input  wire [7:0]  wsh_in,
+    output wire [7:0]  wsh_out,
 
-    // Horizontal pixel stream (Left -> Right, 2 cycles/hop)
+    // Weight-switch token (travels with the partial sums)
+    input  wire        tok_in,
+    output reg         tok_out,
+
+    // Pixel stream (one PE per cycle)
     input  wire [7:0]  pix_in,
     output reg  [7:0]  pix_out,
 
-    // Horizontal partial-sum stream (Left -> Right, 1 cycle/hop)
-    input  wire [18:0] hsum_in,
-    output reg  [18:0] hsum_out,
-
-    // Vertical partial-sum stream (Top -> Bottom, 1 cycle/hop)
-    input  wire [21:0] vsum_in,
-    output reg  [21:0] vsum_out
+    // Partial-sum stream (one PE per cycle, opposite direction to the pixels)
+    input  wire [23:0] sum_in,
+    output reg  [23:0] sum_out
 );
-    reg [7:0] w_reg;
-    reg [7:0] pix_d1;
+    reg [7:0] w_sh;     // weight of the next kernel tile
+    reg [7:0] w_act;    // weight in use
 
-    assign w_out = w_reg;
+    assign wsh_out = w_sh;
 
-    // 8x8 unsigned product (exact 16-bit)
-    wire [15:0] prod = pix_in * w_reg;
+    // 8 x 8 unsigned product, exact
+    wire [15:0] prod = pix_in * w_act;
+
+    // Shadow register: loaded while the array computes, so it ignores stall
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            w_sh <= 8'd0;
+        else if (sh_shift)
+            w_sh <= wsh_in;
+    end
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            w_reg    <= 8'd0;
-            pix_d1   <= 8'd0;
-            pix_out  <= 8'd0;
-            hsum_out <= 19'd0;
-            vsum_out <= 22'd0;
+            w_act   <= 8'd0;
+            tok_out <= 1'b0;
+            pix_out <= 8'd0;
+            sum_out <= 24'd0;
         end else if (!stall) begin
-            if (w_load_en) begin
-                w_reg <= w_in;
-            end else begin
-                pix_d1   <= pix_in;
-                pix_out  <= pix_d1;
-                hsum_out <= hsum_in + {3'd0, prod};
-                vsum_out <= vsum_in + {3'd0, hsum_out};
-            end
+            // The token is one cycle ahead of the first sum of the new tile:
+            // that sum already meets the new weight.
+            if (tok_in)
+                w_act <= w_sh;
+            tok_out <= tok_in;
+            pix_out <= pix_in;
+            sum_out <= sum_in + {8'd0, prod};
         end
     end
 endmodule

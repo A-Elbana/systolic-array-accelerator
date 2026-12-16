@@ -1,8 +1,15 @@
-// conv_accel.v - CMPG307 VLSI Course Project (Fall 2026) - v3.0 WS-2D ULTRA
-// Top-level 2D Convolution Accelerator:
-//   - 8x8 2D Weight-Stationary Systolic Convolver (64 identical PEs, 0 ext adders)
-//   - 2 KB On-Chip SRAM (2x 1KB Sky130 OpenRAM macros: circular image + kern/psum)
-//   - 2-stage pipelined rescaler + 4-byte packer + 32-bit skid buffer
+// conv_accel.v - CMPG307 VLSI Course Project (Fall 2026): 2D convolution accelerator
+//
+// Blocks:
+//   controller     - job FSM, input aligner, schedule, array feeder, shadow-weight
+//                    loader, partial-sum fetch, SRAM port arbitration
+//   systolic_array - 8 x 8 weight-stationary array, 64 identical PEs; every value
+//                    moves one PE per cycle; every MAC (including the tile partial
+//                    sums of kernels larger than 8 x 8) is done in the array
+//   output_stage   - out = min(round(acc * M / 2^s), 255); passes tile partial sums
+//   out_ring       - reorders the interleaved output rows through an SRAM ring and
+//                    drives the output stream
+//   mem_subsys     - 3 KB SRAM: 2 KB image/kernel + 1 KB partial sums/output ring
 
 module conv_accel (
     input  wire        clk,
@@ -24,143 +31,182 @@ module conv_accel (
     output wire        out_valid,
     input  wire        out_ready
 );
+    // Configuration of the running job
     wire [7:0]  lat_scale;
     wire [4:0]  lat_shift;
+    wire [5:0]  lat_o, job_o;
+    wire [11:0] total_pix;
+    wire [9:0]  total_words;
+    wire        job_clr;
 
-    // Image SRAM signals
-    wire        img_wr_en, img_rd0_en, img_rd1_en;
-    wire [7:0]  img_wr_addr, img_rd0_addr, img_rd1_addr;
-    wire [31:0] img_wr_data, img_rd0_data, img_rd1_data;
+    // SRAM
+    wire        img_p0_en, img_p0_we, img_p1_en;
+    wire [8:0]  img_p0_addr, img_p1_addr;
+    wire [31:0] img_p0_wdata, img_p0_rdata, img_p1_rdata;
+    wire        kp_p0_we, kp_p1_en;
+    wire [3:0]  kp_p0_mask;
+    wire [7:0]  kp_p0_addr, kp_p1_addr;
+    wire [31:0] kp_p0_wdata, kp_p1_rdata;
 
-    // Kernel + Psum SRAM signals
-    wire        kp_wr_en, kp_rd0_en, kp_rd1_en;
-    wire [7:0]  kp_wr_addr, kp_rd0_addr, kp_rd1_addr;
-    wire [31:0] kp_wr_data, kp_rd0_data, kp_rd1_data;
+    // Systolic array
+    wire        sa_stall, sa_sh_shift, sa_tok_in;
+    wire [63:0] sa_sh_top, sa_feed;
+    wire [23:0] sa_sum_in, sa_sum_out;
 
-    // Systolic array signals
-    wire        sa_stall, sa_w_load_en;
-    wire [63:0] sa_w_top_flat, sa_pix_left_flat;
-    wire [21:0] sa_vsum_out;
+    // Output stage
+    wire        os_stall, os_in_valid, os_in_psum, os_psum_valid, os_out_valid;
+    wire [23:0] os_acc_in, os_psum_data;
+    wire [8:0]  os_meta_in, os_meta_s1, os_meta_out;
+    wire [7:0]  os_pixel;
 
-    // Output pipeline signals
-    wire        os_stall, os_in_valid, os_out_valid;
-    wire [23:0] os_acc_in;
-    wire [7:0]  os_pixel_out;
-    wire        pack_pix_ready, pack_pix_last;
-    wire        pack_word_valid, skid_s_ready;
-    wire [31:0] pack_word_data;
+    // Output ring
+    wire        ring_take, ring_full_stall, ring_wr_en, ring_rd_req, ring_rd_gnt;
+    wire        ring_all_sent;
+    wire [3:0]  ring_wr_mask;
+    wire [7:0]  ring_wr_addr, ring_rd_addr;
+    wire [31:0] ring_wr_data;
 
     controller u_ctrl (
-        .clk              (clk),
-        .rst_n            (rst_n),
-        .cfg_image_size   (cfg_image_size),
-        .cfg_kernel_size  (cfg_kernel_size),
-        .cfg_scale        (cfg_scale),
-        .cfg_shift        (cfg_shift),
-        .start            (start),
-        .ready            (ready),
-        .done             (done),
-        .lat_scale        (lat_scale),
-        .lat_shift        (lat_shift),
-        .in_data          (in_data),
-        .in_valid         (in_valid),
-        .in_ready         (in_ready),
-        .img_wr_en        (img_wr_en),
-        .img_wr_addr      (img_wr_addr),
-        .img_wr_data      (img_wr_data),
-        .img_rd0_en       (img_rd0_en),
-        .img_rd0_addr     (img_rd0_addr),
-        .img_rd0_data     (img_rd0_data),
-        .img_rd1_en       (img_rd1_en),
-        .img_rd1_addr     (img_rd1_addr),
-        .img_rd1_data     (img_rd1_data),
-        .kp_wr_en         (kp_wr_en),
-        .kp_wr_addr       (kp_wr_addr),
-        .kp_wr_data       (kp_wr_data),
-        .kp_rd0_en        (kp_rd0_en),
-        .kp_rd0_addr      (kp_rd0_addr),
-        .kp_rd0_data      (kp_rd0_data),
-        .kp_rd1_en        (kp_rd1_en),
-        .kp_rd1_addr      (kp_rd1_addr),
-        .kp_rd1_data      (kp_rd1_data),
-        .sa_stall         (sa_stall),
-        .sa_w_load_en     (sa_w_load_en),
-        .sa_w_top_flat    (sa_w_top_flat),
-        .sa_pix_left_flat (sa_pix_left_flat),
-        .sa_vsum_out      (sa_vsum_out),
-        .os_stall         (os_stall),
-        .os_in_valid      (os_in_valid),
-        .os_acc_in        (os_acc_in),
-        .os_out_valid     (os_out_valid),
-        .pack_pix_ready   (pack_pix_ready),
-        .pack_pix_last    (pack_pix_last),
-        .out_valid_top    (out_valid)
+        .clk             (clk),
+        .rst_n           (rst_n),
+        .cfg_image_size  (cfg_image_size),
+        .cfg_kernel_size (cfg_kernel_size),
+        .cfg_scale       (cfg_scale),
+        .cfg_shift       (cfg_shift),
+        .start           (start),
+        .ready           (ready),
+        .done            (done),
+        .lat_scale       (lat_scale),
+        .lat_shift       (lat_shift),
+        .lat_o           (lat_o),
+        .total_pix       (total_pix),
+        .total_words     (total_words),
+        .job_clr         (job_clr),
+        .job_o           (job_o),
+        .in_data         (in_data),
+        .in_valid        (in_valid),
+        .in_ready        (in_ready),
+        .img_p0_en       (img_p0_en),
+        .img_p0_we       (img_p0_we),
+        .img_p0_addr     (img_p0_addr),
+        .img_p0_wdata    (img_p0_wdata),
+        .img_p0_rdata    (img_p0_rdata),
+        .img_p1_en       (img_p1_en),
+        .img_p1_addr     (img_p1_addr),
+        .img_p1_rdata    (img_p1_rdata),
+        .kp_p0_we        (kp_p0_we),
+        .kp_p0_mask      (kp_p0_mask),
+        .kp_p0_addr      (kp_p0_addr),
+        .kp_p0_wdata     (kp_p0_wdata),
+        .kp_p1_en        (kp_p1_en),
+        .kp_p1_addr      (kp_p1_addr),
+        .kp_p1_rdata     (kp_p1_rdata),
+        .sa_stall        (sa_stall),
+        .sa_sh_shift     (sa_sh_shift),
+        .sa_sh_top       (sa_sh_top),
+        .sa_tok_in       (sa_tok_in),
+        .sa_sum_in       (sa_sum_in),
+        .sa_feed         (sa_feed),
+        .sa_sum_out      (sa_sum_out),
+        .os_stall        (os_stall),
+        .os_in_valid     (os_in_valid),
+        .os_in_psum      (os_in_psum),
+        .os_acc_in       (os_acc_in),
+        .os_meta_in      (os_meta_in),
+        .os_psum_valid   (os_psum_valid),
+        .os_psum_data    (os_psum_data),
+        .os_meta_s1      (os_meta_s1),
+        .ring_take       (ring_take),
+        .ring_full_stall (ring_full_stall),
+        .ring_wr_en      (ring_wr_en),
+        .ring_wr_mask    (ring_wr_mask),
+        .ring_wr_addr    (ring_wr_addr),
+        .ring_wr_data    (ring_wr_data),
+        .ring_rd_req     (ring_rd_req),
+        .ring_rd_addr    (ring_rd_addr),
+        .ring_rd_gnt     (ring_rd_gnt),
+        .ring_all_sent   (ring_all_sent)
     );
 
     mem_subsys u_mem (
         .clk          (clk),
-        .img_wr_en    (img_wr_en),
-        .img_wr_addr  (img_wr_addr),
-        .img_wr_data  (img_wr_data),
-        .img_rd0_en   (img_rd0_en),
-        .img_rd0_addr (img_rd0_addr),
-        .img_rd0_data (img_rd0_data),
-        .img_rd1_en   (img_rd1_en),
-        .img_rd1_addr (img_rd1_addr),
-        .img_rd1_data (img_rd1_data),
-        .kp_wr_en     (kp_wr_en),
-        .kp_wr_addr   (kp_wr_addr),
-        .kp_wr_data   (kp_wr_data),
-        .kp_rd0_en    (kp_rd0_en),
-        .kp_rd0_addr  (kp_rd0_addr),
-        .kp_rd0_data  (kp_rd0_data),
-        .kp_rd1_en    (kp_rd1_en),
-        .kp_rd1_addr  (kp_rd1_addr),
-        .kp_rd1_data  (kp_rd1_data)
+        .img_p0_en    (img_p0_en),
+        .img_p0_we    (img_p0_we),
+        .img_p0_addr  (img_p0_addr),
+        .img_p0_wdata (img_p0_wdata),
+        .img_p0_rdata (img_p0_rdata),
+        .img_p1_en    (img_p1_en),
+        .img_p1_addr  (img_p1_addr),
+        .img_p1_rdata (img_p1_rdata),
+        .kp_p0_we     (kp_p0_we),
+        .kp_p0_mask   (kp_p0_mask),
+        .kp_p0_addr   (kp_p0_addr),
+        .kp_p0_wdata  (kp_p0_wdata),
+        .kp_p1_en     (kp_p1_en),
+        .kp_p1_addr   (kp_p1_addr),
+        .kp_p1_rdata  (kp_p1_rdata)
     );
 
     systolic_array u_sa (
-        .clk           (clk),
-        .rst_n         (rst_n),
-        .stall         (sa_stall),
-        .w_load_en     (sa_w_load_en),
-        .w_top_flat    (sa_w_top_flat),
-        .pix_left_flat (sa_pix_left_flat),
-        .vsum_out      (sa_vsum_out)
+        .clk      (clk),
+        .rst_n    (rst_n),
+        .stall    (sa_stall),
+        .sh_shift (sa_sh_shift),
+        .sh_top   (sa_sh_top),
+        .tok_in   (sa_tok_in),
+        .sum_in   (sa_sum_in),
+        .feed     (sa_feed),
+        .sum_out  (sa_sum_out)
     );
 
-    output_stage u_out_stage (
-        .clk       (clk),
-        .rst_n     (rst_n),
-        .stall     (os_stall),
-        .in_valid  (os_in_valid),
-        .acc_in    (os_acc_in),
-        .cfg_scale (lat_scale),
-        .cfg_shift (lat_shift),
-        .out_valid (os_out_valid),
-        .pixel_out (os_pixel_out)
-    );
-
-    out_packer u_packer (
+    output_stage #(.MW(9)) u_out_stage (
         .clk        (clk),
         .rst_n      (rst_n),
-        .pix_valid  (os_out_valid),
-        .pix_ready  (pack_pix_ready),
-        .pix_data   (os_pixel_out),
-        .pix_last   (pack_pix_last),
-        .word_valid (pack_word_valid),
-        .word_ready (skid_s_ready),
-        .word_data  (pack_word_data)
+        .stall      (os_stall),
+        .in_valid   (os_in_valid),
+        .in_psum    (os_in_psum),
+        .acc_in     (os_acc_in),
+        .meta_in    (os_meta_in),
+        .cfg_scale  (lat_scale),
+        .cfg_shift  (lat_shift),
+        .psum_valid (os_psum_valid),
+        .psum_data  (os_psum_data),
+        .meta_s1    (os_meta_s1),
+        .out_valid  (os_out_valid),
+        .pixel_out  (os_pixel),
+        .meta_out   (os_meta_out)
     );
 
-    skid_buffer #(.WIDTH(32)) u_skid (
-        .clk     (clk),
-        .rst_n   (rst_n),
-        .s_valid (pack_word_valid),
-        .s_ready (skid_s_ready),
-        .s_data  (pack_word_data),
-        .m_valid (out_valid),
-        .m_ready (out_ready),
-        .m_data  (out_data)
+    out_ring u_ring (
+        .clk          (clk),
+        .rst_n        (rst_n),
+        .clr          (job_clr),
+        .clr_o        (job_o),
+        .cfg_o        (lat_o),
+        .total_pix    (total_pix),
+        .total_words  (total_words),
+        .pix_valid    (os_out_valid),
+        .pix_take     (ring_take),
+        .pix          (os_pixel),
+        .pix_q        (os_meta_out[8]),
+        .pix_row_end  (os_meta_out[1]),
+        .pix_job_last (os_meta_out[0]),
+        .full_stall   (ring_full_stall),
+        .wr_en        (ring_wr_en),
+        .wr_mask      (ring_wr_mask),
+        .wr_addr      (ring_wr_addr),
+        .wr_data      (ring_wr_data),
+        .rd_req       (ring_rd_req),
+        .rd_addr      (ring_rd_addr),
+        .rd_gnt       (ring_rd_gnt),
+        .rd_data      (kp_p1_rdata),
+        .out_data     (out_data),
+        .out_valid    (out_valid),
+        .out_ready    (out_ready),
+        .all_sent     (ring_all_sent)
     );
+
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire _unused_ok = &{1'b0, os_meta_out[7:2]};
+    /* verilator lint_on UNUSEDSIGNAL */
 endmodule
