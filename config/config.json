@@ -1,0 +1,54 @@
+{
+  "DESIGN_NAME": "conv_accel",
+  "VERILOG_FILES": [
+    "dir::../rtl/pe.v",
+    "dir::../rtl/systolic_array.v",
+    "dir::../rtl/output_stage.v",
+    "dir::../rtl/mem_subsys.v",
+    "dir::../rtl/out_packer.v",
+    "dir::../rtl/skid_buffer.v",
+    "dir::../rtl/controller.v",
+    "dir::../rtl/conv_accel.v"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 10,
+
+  "EXTRA_EXCLUDED_CELLS": [
+    "sky130_fd_sc_hd__clkdlybuf4s15_1", "sky130_fd_sc_hd__clkdlybuf4s15_2",
+    "sky130_fd_sc_hd__clkdlybuf4s18_1", "sky130_fd_sc_hd__clkdlybuf4s18_2",
+    "sky130_fd_sc_hd__clkdlybuf4s25_1", "sky130_fd_sc_hd__clkdlybuf4s25_2",
+    "sky130_fd_sc_hd__clkdlybuf4s50_1", "sky130_fd_sc_hd__clkdlybuf4s50_2"
+  ],
+
+  "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
+
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [0, 0, 1500, 1200],
+
+  "MACROS": {
+    "sky130_sram_2kbyte_1rw1r_32x512_8": {
+      "instances": {
+        "u_mem.u_img_sram0": { "location": [40, 40], "orientation": "FS" },
+        "u_mem.u_img_sram1": { "location": [40, 743], "orientation": "N" }
+      },
+      "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds"],
+      "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef"],
+      "vh": ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_2kbyte_1rw1r_32x512_8.v"],
+      "lib": { "*": ["dir::lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib"] }
+    },
+    "sky130_sram_1kbyte_1rw1r_32x256_8": {
+      "instances": {
+        "u_mem.u_kern_sram": { "location": [980, 40], "orientation": "N" }
+      },
+      "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
+      "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"],
+      "vh": ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_1kbyte_1rw1r_32x256_8.v"],
+      "lib": { "*": ["dir::lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"] }
+    }
+  },
+  "PDN_MACRO_CONNECTIONS": [
+    "u_mem.u_img_sram0 VPWR VGND vccd1 vssd1",
+    "u_mem.u_img_sram1 VPWR VGND vccd1 vssd1",
+    "u_mem.u_kern_sram VPWR VGND vccd1 vssd1"
+  ]
+}

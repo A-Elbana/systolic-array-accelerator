@@ -4,9 +4,14 @@
 #   scripts/run_tests.sh tests/public/p1 tests/public/p6     # chosen tests (no extension)
 #   scripts/run_tests.sh tests/public tb/tests               # every *.in in these folders
 #
+#   NETLIST=final/nl/conv_accel.nl.v scripts/run_tests.sh tests/public   # gate-level (GLS)
+#
 # Each test writes <test>.out next to its .in; scripts/check.py then compares it with <test>.exp.
 # The testbench comes first and the PDK SRAM models last: the models have no `timescale and
 # must inherit the testbench's 1 ns. Set PDK to override the sky130A path.
+# With NETLIST set, the netlist and the sky130_fd_sc_hd cell models replace rtl/files.f; the
+# cells are simulated without delays (UNIT_DELAY empty), as the grader does.
+# Tests run in parallel (JOBS, default: number of CPUs).
 # Exit status: 0 only when every test passes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,11 +35,17 @@ if [ -z "${SIM:-}" ]; then
     trap 'rm -rf "$tmp"' EXIT
     SIM=$tmp/sim.vvp
 fi
-# shellcheck disable=SC2046
-iverilog -g2005 -s tb_conv_accel -o "$SIM" tb/tb_conv_accel.v $(cat rtl/files.f) \
-    "$M/sky130_sram_2kbyte_1rw1r_32x512_8.v" "$M/sky130_sram_1kbyte_1rw1r_32x256_8.v"
+SRAMS=("$M/sky130_sram_2kbyte_1rw1r_32x512_8.v" "$M/sky130_sram_1kbyte_1rw1r_32x256_8.v")
+if [ -n "${NETLIST:-}" ]; then
+    C=$PDK/libs.ref/sky130_fd_sc_hd/verilog
+    iverilog -g2012 -DFUNCTIONAL -DUNIT_DELAY= -s tb_conv_accel -o "$SIM" tb/tb_conv_accel.v \
+        "$NETLIST" "$C/primitives.v" "$C/sky130_fd_sc_hd.v" "${SRAMS[@]}"
+else
+    # shellcheck disable=SC2046
+    iverilog -g2005 -s tb_conv_accel -o "$SIM" tb/tb_conv_accel.v $(cat rtl/files.f) "${SRAMS[@]}"
+fi
 
-for t in "${tests[@]}"; do
-    vvp -n "$SIM" +test="$t" | grep '^\[TB\]' || true
-done
+export SIM
+printf '%s\n' "${tests[@]}" | xargs -P "${JOBS:-$(nproc)}" -I{} \
+    sh -c 'vvp -n "$SIM" +test="$1" | grep "^\[TB\]" || true' _ {}
 python3 scripts/check.py "${tests[@]}"

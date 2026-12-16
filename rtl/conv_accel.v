@@ -6,8 +6,8 @@
 // Port meanings: see the Specification in the project handout.
 //
 // Blocks: controller -> mem_subsys (image/kernel SRAMs + pixel feeder) -> systolic_array
-// (one output row per pass) -> 4 x output_stage (4 output pixels per clock) -> out_packer
-// (1..4 pixels -> 32-bit words) -> skid_buffer (carries {last, word}) -> out_*.
+// (one output row per pass) -> 4 x output_stage (4 output pixels per clock) -> group skid_buffer
+// -> out_packer (1..4 pixels -> 32-bit words) -> skid_buffer (carries {last, word}) -> out_*.
 // Design: docs/superpowers/specs/2026-12-14-controller-top-design.md.
 
 module conv_accel (
@@ -45,6 +45,15 @@ module conv_accel (
   wire        kern_rd_en;
   wire [7:0]  kern_rd_baddr, kern_rd_data;
   wire        mac_valid, clear_acc, drain_en;
+
+  // Weight register between the kernel SRAM and the array. The SRAM's .lib launches dout on
+  // the falling clock edge, so without it the byte select, the broadcast to the top row and
+  // the top-row MACs would all have to fit in half a clock period.
+  reg  [7:0]  weight_q;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) weight_q <= 8'd0;
+    else        weight_q <= kern_rd_data;
+  end
   wire [3:0]  grp_valid;
   wire        grp_half, grp_last;
   wire        os_stall;
@@ -88,7 +97,7 @@ module conv_accel (
     .clk(clk), .rst_n(rst_n),
     .stall(1'b0), .clear_acc(clear_acc), .drain_en(drain_en),
     .pix_row_flat(row_pixels),
-    .weight_in(kern_rd_data), .mac_valid_in(mac_valid),
+    .weight_in(weight_q), .mac_valid_in(mac_valid),
     .drain_out_flat(drain_out_flat)
   );
 
@@ -129,12 +138,26 @@ module conv_accel (
   wire [2:0]  pix_cnt = {2'b00, lane_v[0]} + {2'b00, lane_v[1]} +
                         {2'b00, lane_v[2]} + {2'b00, lane_v[3]};
 
-  assign os_stall = lane_v[0] && !pix_ready;
+  // Group skid: one pixel group {last, count, pixels} between the lanes and the packer. Its
+  // s_ready is a register, so os_stall (and with it drain_en, which reaches every drain
+  // register of the array) depends on registers only, not on the packer's logic. It holds at
+  // most one group beside its output register and keeps the full rate of one group per clock.
+  wire        g_s_ready, g_valid, g_last;
+  wire [2:0]  g_cnt;
+  wire [31:0] g_pix;
+
+  skid_buffer #(.WIDTH(36)) u_gskid (
+    .clk(clk), .rst_n(rst_n),
+    .s_valid(lane_v[0]), .s_ready(g_s_ready), .s_data({last_s2 && lane_v[0], pix_cnt, lane_pix}),
+    .m_valid(g_valid), .m_ready(pix_ready), .m_data({g_last, g_cnt, g_pix})
+  );
+
+  assign os_stall = lane_v[0] && !g_s_ready;
 
   out_packer u_pack (
     .clk(clk), .rst_n(rst_n), .job_clear(job_clear),
-    .pix_valid(lane_v[0]), .pix_ready(pix_ready),
-    .pix_cnt(pix_cnt), .pix_data(lane_pix), .pix_last(last_s2 && lane_v[0]),
+    .pix_valid(g_valid), .pix_ready(pix_ready),
+    .pix_cnt(g_cnt), .pix_data(g_pix), .pix_last(g_last),
     .s_ready(s_ready), .s_valid(s_valid), .s_data(s_data), .s_last(s_last)
   );
 

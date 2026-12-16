@@ -60,8 +60,8 @@ module controller (
     output wire [7:0]  kern_rd_baddr,
 
     // systolic_array
-    output wire        mac_valid,
-    output wire        clear_acc,
+    output reg         mac_valid,       // registered: they reach every top-row PE / every PE
+    output reg         clear_acc,
     output wire        drain_en,
 
     // Output lanes
@@ -143,10 +143,13 @@ module controller (
     assign feed_y_baddr = fb_prev + {6'd0, 3'd3 - {1'b0, fslot}, 3'd0}; // + 8*(3-p)
 
     wire main = in_pass && (phase == PH_MAIN);
-    assign mac_valid     = main && (kcol >= 5'd7) && (kcol < k_q + 5'd7);
-    assign kern_rd_en    = main && (kcol >= 5'd6) && (kcol < k_q + 5'd6);   // weight of c+1
-    assign kern_rd_baddr = kbase + {3'd0, kcol} - 8'd6;
-    assign clear_acc     = in_pass && (phase == PH_PRE) && (kcol == 5'd1);
+    // mac_valid and clear_acc are registered (see the always block below): their early
+    // versions are true one clock before, i.e. at kcol 6..K+5 in MAIN and at kcol 0 in PRE.
+    wire mac_valid_early = main && (kcol >= 5'd6) && (kcol < k_q + 5'd6);
+    // Weight of clock c+2: one clock of SRAM read, one clock in the top-level weight register.
+    assign kern_rd_en    = main && (kcol >= 5'd5) && (kcol < k_q + 5'd5);
+    assign kern_rd_baddr = kbase + {3'd0, kcol} - 8'd5;
+    wire clear_acc_early = in_pass && (phase == PH_PRE) && (kcol == 5'd0);
 
     // ------------------------------------------------------------------ drain
     reg [5:0] gcol;             // 4*g: first output column of the group
@@ -169,6 +172,7 @@ module controller (
             state <= S_IDLE;
             ready <= 1'b0;
             done  <= 1'b0;
+            mac_valid <= 1'b0; clear_acc <= 1'b0;
             n_q <= 7'd0; k_q <= 5'd0; m_q <= 8'd0; s_q <= 5'd0;
             o_m1 <= 7'd0; pw <= 3'd3; kk <= 9'd0; nn <= 13'd0;
             kern_wr_waddr <= 6'd0; img_wr_waddr <= 10'd0;
@@ -179,6 +183,8 @@ module controller (
             gcol <= 6'd0;
         end else begin
             done <= 1'b0;
+            mac_valid <= mac_valid_early;
+            clear_acc <= clear_acc_early;
             case (state)
             S_IDLE: begin
                 if (accept) begin
