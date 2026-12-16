@@ -206,7 +206,5 @@ module conv_accel (
         .all_sent     (ring_all_sent)
     );
 
-    /* verilator lint_off UNUSEDSIGNAL */
     wire _unused_ok = &{1'b0, os_meta_out[7:2]};
-    /* verilator lint_on UNUSEDSIGNAL */
 endmodule

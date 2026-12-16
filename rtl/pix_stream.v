@@ -97,9 +97,7 @@ module pix_stream #(
                  (n[1:0] == 2'd1) ? cur[7:0] :
                  (n[1:0] == 2'd2) ? cur[15:8] : cur[23:16];
 
-    /* verilator lint_off UNUSEDSIGNAL */
     wire _unused_ok = &{1'b0, t_slot[6:5]};     // t_slot < 24
-    /* verilator lint_on UNUSEDSIGNAL */
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin

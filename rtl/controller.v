@@ -341,24 +341,40 @@ module controller (
     reg [23:0] psb_d, psa_d;
     reg        entb_need;       // the B entry of the next odd step needs a partial sum
 
-    wire req_psb = run && need_b_key && !psb_v && !psb_infl;
-    wire req_psa = run && need_a_key && !psa_v && !psa_infl;
+    wire ent_a_need = act_a[1] && need_a_key;      // A entry this (even) step
+    wire cons_b = adv &&  ph && entb_need;
+    wire cons_a = adv && !ph && ent_a_need;
+
+    // The partial sum is read one step ahead into psb_d / psa_d, and the chain entry
+    // takes it only from those registers (the SRAM output is valid only after the
+    // falling edge, so it never feeds the PE adder directly).
+    //   B: tracker A0 holds the slot of the next B entry from the odd step before
+    //      it, so the read is issued in that odd step (as the previous value is
+    //      consumed).
+    //   A: tracker A1 reaches the slot of the next A entry only at the end of the
+    //      even step before, so the read is issued in that even step for A1's next
+    //      slot.  A read that misses this (arbitration) is issued late and the entry
+    //      waits one cycle.
+    wire       a1_wrap = (n_a1 == tlm1[6 +: 6]);
+    wire [5:0] n_a1n   = a1_wrap ? 6'd0 : n_a1 + 6'd1;
+    wire [1:0] kt_a1n  = a1_wrap ? tnkt[2 +: 2] : kt_a1;
+    wire [4:0] p_a1n   = a1_wrap ? tnp[5 +: 5] : p_a1;
+    wire       d_a1n   = tdone[1] || (a1_wrap && tndone[1]);
+    wire need_a_next = two_tiles && (kt_a1n != 2'd0) && !d_a1n && (n_a1n < lat_o) &&
+                       ({1'b0, p_a1n, 1'b1} < {1'b0, lat_o});
+    wire a1_moves = adv && !ph && act_a[1];
+
+    wire req_psb = run && need_b_key && !psb_infl && (!psb_v || cons_b);
+    wire req_psa = run && !psa_infl &&
+                   (a1_moves ? (need_a_next && (!psa_v || cons_a)) : (need_a_key && !psa_v));
+
     wire gnt_psb = req_psb;
     wire gnt_psa = req_psa && !req_psb;
     assign ring_rd_gnt = ring_rd_req && !req_psb && !req_psa;
 
     assign kp_p1_en   = req_psb || req_psa || ring_rd_req;
     assign kp_p1_addr = req_psb ? {1'b0, n_a0, 1'b0} :
-                        req_psa ? {1'b0, n_a1, 1'b1} : ring_rd_addr;
-
-    wire        avail_b = psb_v || psb_infl;
-    wire        avail_a = psa_v || psa_infl;
-    wire [23:0] val_b   = psb_v ? psb_d : kp_p1_rdata[23:0];
-    wire [23:0] val_a   = psa_v ? psa_d : kp_p1_rdata[23:0];
-
-    wire ent_a_need = act_a[1] && need_a_key;      // A entry this (even) step
-    wire cons_b = adv &&  ph && entb_need;
-    wire cons_a = adv && !ph && ent_a_need;
+                        req_psa ? {1'b0, (a1_moves ? n_a1n : n_a1), 1'b1} : ring_rd_addr;
 
     // =========================================================================
     // Weight-switch token and shadow-weight loader
@@ -411,8 +427,8 @@ module controller (
     // Problem B enters on odd steps (identity latched from A0 one step earlier),
     // problem A on even steps (identity from A1).
     assign sa_tok_in = tok_due;
-    assign sa_sum_in = ph ? (entb_need ? val_b : 24'd0)
-                          : (ent_a_need ? val_a : 24'd0);
+    assign sa_sum_in = ph ? (entb_need ? psb_d : 24'd0)
+                          : (ent_a_need ? psa_d : 24'd0);
     assign sa_stall  = !adv;
 
     // Exits: problem B on odd steps (latched from A8), problem A on even steps (A9)
@@ -447,9 +463,8 @@ module controller (
     // =========================================================================
     wire stall_starve = ph ? starve_b0 : (|starve_a);
     wire stall_tok    = tok_due && !sh_ready;
-    wire stall_psb    = (!ph && act_a[0] && need_b_key && !avail_b && !gnt_psb) ||
-                        ( ph && entb_need && !avail_b);
-    wire stall_psa    = !ph && ent_a_need && !avail_a;
+    wire stall_psb    =  ph && entb_need  && !psb_v;
+    wire stall_psa    = !ph && ent_a_need && !psa_v;
     assign stall = stall_starve || stall_tok || stall_psb || stall_psa || ring_full_stall;
 
     // =========================================================================
@@ -673,14 +688,28 @@ module controller (
                 sh_last  <= 1'b0;
                 sh_ready <= 1'b1;
             end
+            // A new job drops any load still under way: after the last pass of a job
+            // the loader prefetches the next tile from the old kernel, and that load
+            // must not finish into the new job (this block comes last, so it wins).
+            if (accept) begin
+                sh_ready    <= 1'b0;
+                sh_act      <= 1'b0;
+                sh_last     <= 1'b0;
+                sh_kt       <= 2'd0;
+                sh_once     <= 1'b0;
+                sh_step     <= 3'd0;
+                sh_issued   <= 2'd0;
+                sh_infl_lo  <= 1'b0;
+                sh_infl_hi  <= 1'b0;
+                sa_sh_shift <= 1'b0;
+                tok_age     <= 7'd64;
+            end
         end
     end
     // Unused bits: upper bits of values known to be small, tracker outputs that the
     // exit trackers do not need, metadata bits not used by the partial-sum writes.
-    /* verilator lint_off UNUSEDSIGNAL */
     wire _unused_ok = &{1'b0, c_opix3[12], c_opix3[1:0], c_ksq3[1:0], c_nsq3[13],
                         c_nsq3[1:0], c_l0m1_a[6], c_l1m1_a[6], c_nm1[6],
                         tlm1[59:48], tnp[49:40], tnkt[19:16], tndone[9:8],
                         kp_p1_rdata[31:24], os_meta_s1[1:0]};
-    /* verilator lint_on UNUSEDSIGNAL */
 endmodule

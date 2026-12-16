@@ -90,12 +90,10 @@ module systolic_array (
 
     // Values that leave the array and are not used: the pixel at the far edge of
     // each row, the shadow weights of the bottom row and the last token.
-    /* verilator lint_off UNUSEDSIGNAL */
     wire _unused_ok = &{1'b0,
         pix_q[7],  pix_q[8],  pix_q[23], pix_q[24],
         pix_q[39], pix_q[40], pix_q[55], pix_q[56],
         wsh_q[56], wsh_q[57], wsh_q[58], wsh_q[59],
         wsh_q[60], wsh_q[61], wsh_q[62], wsh_q[63],
         chain_tok[64]};
-    /* verilator lint_on UNUSEDSIGNAL */
 endmodule

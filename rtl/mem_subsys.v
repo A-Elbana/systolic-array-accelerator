@@ -40,7 +40,6 @@ module mem_subsys (
     wire [31:0] kp_p0_rdata;    // port 0 of u_sram_kp only writes
 
     // The power pins (vccd1, vssd1) are connected by the flow (PDN_MACRO_CONNECTIONS).
-    /* verilator lint_off PINMISSING */
     sky130_sram_2kbyte_1rw1r_32x512_8 u_sram_img (
         .clk0   (clk),
         .csb0   (!img_p0_en),
@@ -68,9 +67,6 @@ module mem_subsys (
         .addr1  (kp_p1_addr),
         .dout1  (kp_p1_rdata)
     );
-    /* verilator lint_on PINMISSING */
 
-    /* verilator lint_off UNUSEDSIGNAL */
     wire _unused_ok = &{1'b0, kp_p0_rdata};
-    /* verilator lint_on UNUSEDSIGNAL */
 endmodule
