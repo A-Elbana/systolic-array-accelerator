@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 900" width="1500" height="900" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>HW Convolution Accelerator: block diagram</title>
+<defs>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1565c0"/></marker>
+<marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e65100"/></marker>
+<marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6a1b9a"/></marker>
+<marker id="t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#00796b"/></marker>
+<marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#546e7a"/></marker>
+</defs>
+<rect width="1500" height="900" fill="#ffffff"/>
+<rect x="20" y="250" width="170" height="120" rx="9" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<path d="M20,274 L20,259 Q20,250 29,250 L181,250 Q190,250 190,259 L190,274 Z" fill="#546e7a"/>
+<text x="32" y="266" font-size="13" font-weight="bold" fill="#ffffff">Configuration</text>
+<text x="32" y="291" font-size="10.5" fill="#263238">cfg_image_size[6:0]  N</text>
+<text x="32" y="306" font-size="10.5" fill="#263238">cfg_kernel_size[4:0]  K</text>
+<text x="32" y="321" font-size="10.5" fill="#263238">cfg_scale[7:0]  M</text>
+<text x="32" y="336" font-size="10.5" fill="#263238">cfg_shift[4:0]  s</text>
+<rect x="20" y="390" width="170" height="84" rx="9" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<path d="M20,414 L20,399 Q20,390 29,390 L181,390 Q190,390 190,399 L190,414 Z" fill="#546e7a"/>
+<text x="32" y="406" font-size="13" font-weight="bold" fill="#ffffff">Job control</text>
+<text x="32" y="431" font-size="10.5" fill="#263238">start  (in)</text>
+<text x="32" y="446" font-size="10.5" fill="#263238">ready, done  (out)</text>
+<rect x="20" y="494" width="170" height="100" rx="9" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<path d="M20,518 L20,503 Q20,494 29,494 L181,494 Q190,494 190,503 L190,518 Z" fill="#546e7a"/>
+<text x="32" y="510" font-size="13" font-weight="bold" fill="#ffffff">Input stream</text>
+<text x="32" y="535" font-size="10.5" fill="#263238">in_data[31:0], in_valid  (in)</text>
+<text x="32" y="550" font-size="10.5" fill="#263238">in_ready  (out)</text>
+<text x="32" y="565" font-size="10.5" fill="#263238">4 pixels per word</text>
+<line x1="190" y1="310" x2="260" y2="310" stroke="#00796b" stroke-width="1.8" marker-end="url(#t)"/>
+<line x1="190" y1="424" x2="260" y2="424" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<line x1="260" y1="452" x2="190" y2="452" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<line x1="190" y1="528" x2="260" y2="528" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="260" y1="568" x2="190" y2="568" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<rect x="260" y="26" width="440" height="150" rx="10" fill="#fff8e1" stroke="#f9a825" stroke-width="2"/>
+<path d="M260,50 L260,36 Q260,26 270,26 L690,26 Q700,26 700,36 L700,50 Z" fill="#f9a825"/>
+<text x="272" y="43" font-size="13" fill="#3e2723" text-anchor="start" font-weight="bold">mem_subsys.v   3 KB of SRAM (limit 8 KB)</text>
+<rect x="272" y="58" width="200" height="106" rx="6" fill="#ffffff" stroke="#f9a825" stroke-width="1.5"/>
+<text x="282" y="76" font-size="11.5" fill="#3e2723" text-anchor="start" font-weight="bold">u_sram_img  2 KB</text>
+<text x="282" y="92" font-size="10.5" fill="#3e2723" text-anchor="start">image ring: 24 rows x 16 words</text>
+<text x="282" y="106" font-size="10.5" fill="#3e2723" text-anchor="start">kernel: 16 rows x 4 words</text>
+<text x="282" y="120" font-size="10.5" fill="#3e2723" text-anchor="start">512 x 32</text>
+<rect x="488" y="58" width="200" height="106" rx="6" fill="#ffffff" stroke="#f9a825" stroke-width="1.5"/>
+<text x="498" y="76" font-size="11.5" fill="#3e2723" text-anchor="start" font-weight="bold">u_sram_kp  1 KB</text>
+<text x="498" y="92" font-size="10.5" fill="#3e2723" text-anchor="start">partial sums: 128 words</text>
+<text x="498" y="106" font-size="10.5" fill="#3e2723" text-anchor="start">output ring: 128 words</text>
+<text x="498" y="120" font-size="10.5" fill="#3e2723" text-anchor="start">256 x 32</text>
+<rect x="276" y="138" width="72" height="20" rx="10" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.4"/>
+<text x="312" y="152" font-size="10" fill="#6a1b9a" text-anchor="middle" font-weight="bold">port 0 RW</text>
+<rect x="386" y="138" width="72" height="20" rx="10" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.4"/>
+<text x="422" y="152" font-size="10" fill="#6a1b9a" text-anchor="middle" font-weight="bold">port 1 R</text>
+<rect x="492" y="138" width="72" height="20" rx="10" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.4"/>
+<text x="528" y="152" font-size="10" fill="#6a1b9a" text-anchor="middle" font-weight="bold">port 0 W</text>
+<rect x="602" y="138" width="72" height="20" rx="10" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.4"/>
+<text x="638" y="152" font-size="10" fill="#6a1b9a" text-anchor="middle" font-weight="bold">port 1 R</text>
+<line x1="312" y1="176" x2="312" y2="230" stroke="#6a1b9a" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<text x="319" y="198" font-size="10.5" fill="#6a1b9a" text-anchor="start">en, we, addr[8:0]</text>
+<text x="319" y="212" font-size="10.5" fill="#6a1b9a" text-anchor="start">wdata, rdata[31:0]</text>
+<line x1="422" y1="176" x2="422" y2="230" stroke="#6a1b9a" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<text x="429" y="198" font-size="10.5" fill="#6a1b9a" text-anchor="start">en, addr[8:0]</text>
+<text x="429" y="212" font-size="10.5" fill="#6a1b9a" text-anchor="start">rdata[31:0]</text>
+<line x1="528" y1="176" x2="528" y2="230" stroke="#6a1b9a" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<text x="535" y="198" font-size="10.5" fill="#6a1b9a" text-anchor="start">we, mask, addr</text>
+<text x="535" y="212" font-size="10.5" fill="#6a1b9a" text-anchor="start">wdata[31:0]</text>
+<line x1="638" y1="176" x2="638" y2="230" stroke="#6a1b9a" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<text x="645" y="198" font-size="10.5" fill="#6a1b9a" text-anchor="start">en, addr[7:0]</text>
+<text x="645" y="212" font-size="10.5" fill="#6a1b9a" text-anchor="start">rdata[31:0]</text>
+<rect x="260" y="230" width="440" height="480" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<path d="M260,254 L260,240 Q260,230 270,230 L690,230 Q700,230 700,240 L700,254 Z" fill="#1565c0"/>
+<text x="272" y="247" font-size="13" fill="#ffffff" text-anchor="start" font-weight="bold">controller.v</text>
+<rect x="272" y="266" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="282" y="285" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Job FSM</text>
+<text x="282" y="302" font-size="10" fill="#263238" text-anchor="start">IDLE, RUN, DONE</text>
+<text x="282" y="316" font-size="10" fill="#263238" text-anchor="start">latches N, K, O, M, s on accept</text>
+<rect x="488" y="266" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="498" y="285" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Input aligner</text>
+<text x="498" y="302" font-size="10" fill="#263238" text-anchor="start">56-bit word buffer</text>
+<text x="498" y="316" font-size="10" fill="#263238" text-anchor="start">words to kernel and image rows</text>
+<text x="498" y="330" font-size="10" fill="#263238" text-anchor="start">writes the image SRAM</text>
+<rect x="272" y="360" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="282" y="379" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Pass trackers x 11</text>
+<text x="282" y="396" font-size="10" fill="#263238" text-anchor="start">pass_tracker.v: B0, A0..A9</text>
+<text x="282" y="410" font-size="10" fill="#263238" text-anchor="start">pair, tile, slot of each consumer</text>
+<rect x="488" y="360" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="498" y="379" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Pixel streams x 9</text>
+<text x="498" y="396" font-size="10" fill="#263238" text-anchor="start">pix_stream.v: B0, A0..A7</text>
+<text x="498" y="410" font-size="10" fill="#263238" text-anchor="start">read image rows into 8 feed</text>
+<text x="498" y="424" font-size="10" fill="#263238" text-anchor="start">registers (8 x 8 bits)</text>
+<rect x="272" y="454" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="282" y="473" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Shadow-weight loader</text>
+<text x="282" y="490" font-size="10" fill="#263238" text-anchor="start">kernel tile to sh_top, sh_shift</text>
+<text x="282" y="504" font-size="10" fill="#263238" text-anchor="start">switch token to tok_in</text>
+<rect x="488" y="454" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="498" y="473" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Partial-sum fetch (K > 8)</text>
+<text x="498" y="490" font-size="10" fill="#263238" text-anchor="start">stored tile sum read one step</text>
+<text x="498" y="504" font-size="10" fill="#263238" text-anchor="start">ahead of chain entry (sum_in)</text>
+<rect x="272" y="548" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="282" y="567" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">SRAM port arbiter</text>
+<text x="282" y="584" font-size="10" fill="#263238" text-anchor="start">img p0: B0>A0>A7>loader>writes</text>
+<text x="282" y="598" font-size="10" fill="#263238" text-anchor="start">kp p1: partial sums > ring reads</text>
+<rect x="488" y="548" width="200" height="86" rx="6" fill="#ffffff" stroke="#1565c0" stroke-width="1.3"/>
+<text x="498" y="567" font-size="11.5" fill="#0d1b3e" text-anchor="start" font-weight="bold">Exit and write-back</text>
+<text x="498" y="584" font-size="10" fill="#263238" text-anchor="start">sum_out to output stage (acc_in)</text>
+<text x="498" y="598" font-size="10" fill="#263238" text-anchor="start">tile sums, ring words to kp p0</text>
+<rect x="272" y="646" width="416" height="52" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.3"/>
+<text x="282" y="664" font-size="11" fill="#bf360c" text-anchor="start" font-weight="bold">Stall:  adv = run AND NOT stall  (sa_stall, os_stall, ring_take)</text>
+<text x="282" y="682" font-size="10" fill="#37474f" text-anchor="start">stall = pixel word missing, token without weights, partial sum missing, ring full</text>
+<rect x="1000" y="230" width="330" height="160" rx="9" fill="#e8f5e9" stroke="#2e7d32" stroke-width="2"/>
+<path d="M1000,254 L1000,239 Q1000,230 1009,230 L1321,230 Q1330,230 1330,239 L1330,254 Z" fill="#2e7d32"/>
+<text x="1012" y="246" font-size="13" font-weight="bold" fill="#ffffff">systolic_array.v</text>
+<text x="1012" y="271" font-size="10.5" fill="#263238">8 x 8 weight-stationary, 64 x pe.v</text>
+<text x="1012" y="286" font-size="10.5" fill="#263238">49 flip-flops per PE (3,136 in total)</text>
+<text x="1012" y="301" font-size="10.5" fill="#263238">partial-sum chain: snake through all PEs</text>
+<text x="1012" y="316" font-size="10.5" fill="#263238">in at PE(0,7), out at PE(7,7)</text>
+<text x="1012" y="331" font-size="10.5" fill="#263238">pixels enter at the row edges</text>
+<text x="1012" y="346" font-size="10.5" fill="#263238">shadow weights shift down each column</text>
+<line x1="700" y1="262" x2="1000" y2="262" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="710" y="256" font-size="10.5" fill="#37474f" text-anchor="start">feed[63:0], sh_top[63:0]</text>
+<line x1="700" y1="292" x2="1000" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="710" y="286" font-size="10.5" fill="#37474f" text-anchor="start">sum_in[23:0]</text>
+<line x1="700" y1="322" x2="1000" y2="322" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<text x="710" y="316" font-size="10.5" fill="#37474f" text-anchor="start">tok_in, sh_shift, stall</text>
+<line x1="1000" y1="352" x2="700" y2="352" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="710" y="346" font-size="10.5" fill="#37474f" text-anchor="start">sum_out[23:0]</text>
+<rect x="1000" y="430" width="330" height="130" rx="9" fill="#fce4ec" stroke="#ad1457" stroke-width="2"/>
+<path d="M1000,454 L1000,439 Q1000,430 1009,430 L1321,430 Q1330,430 1330,439 L1330,454 Z" fill="#ad1457"/>
+<text x="1012" y="446" font-size="13" font-weight="bold" fill="#ffffff">output_stage.v</text>
+<text x="1012" y="471" font-size="10.5" fill="#263238">2-stage rescaler: min(round(acc x M / 2^s), 255)</text>
+<text x="1012" y="486" font-size="10.5" fill="#263238">stage 1: acc x M (24 x 8 multiply)</text>
+<text x="1012" y="501" font-size="10.5" fill="#263238">stage 2: round half up, shift by s, saturate</text>
+<text x="1012" y="516" font-size="10.5" fill="#263238">tile partial sums leave after stage 1</text>
+<line x1="700" y1="455" x2="1000" y2="455" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="710" y="449" font-size="10.5" fill="#37474f" text-anchor="start">acc_in[23:0], in_valid, in_psum, meta_in[8:0]</text>
+<line x1="700" y1="483" x2="1000" y2="483" stroke="#00796b" stroke-width="1.8" marker-end="url(#t)"/>
+<text x="710" y="477" font-size="10.5" fill="#37474f" text-anchor="start">cfg_scale[7:0], cfg_shift[4:0]  (latched)</text>
+<line x1="700" y1="511" x2="1000" y2="511" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<text x="710" y="505" font-size="10.5" fill="#37474f" text-anchor="start">stall</text>
+<line x1="1000" y1="539" x2="700" y2="539" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="710" y="533" font-size="10.5" fill="#37474f" text-anchor="start">psum_data[23:0], psum_valid, meta_s1[8:0]</text>
+<line x1="1165" y1="560" x2="1165" y2="610" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="1173" y="580" font-size="10.5" fill="#37474f" text-anchor="start">pixel_out[7:0], out_valid,</text>
+<text x="1173" y="594" font-size="10.5" fill="#37474f" text-anchor="start">meta_out (3 of 9 bits used)</text>
+<rect x="1000" y="610" width="330" height="160" rx="9" fill="#ede7f6" stroke="#4527a0" stroke-width="2"/>
+<path d="M1000,634 L1000,619 Q1000,610 1009,610 L1321,610 Q1330,610 1330,619 L1330,634 Z" fill="#4527a0"/>
+<text x="1012" y="626" font-size="13" font-weight="bold" fill="#ffffff">out_ring.v</text>
+<text x="1012" y="651" font-size="10.5" fill="#263238">our reorder buffer: 128 words in the kp SRAM</text>
+<text x="1012" y="666" font-size="10.5" fill="#263238">2 packers: rows 2p and 2p+1,</text>
+<text x="1012" y="681" font-size="10.5" fill="#263238">write bytes with masks</text>
+<text x="1012" y="696" font-size="10.5" fill="#263238">reader: words in row-major order</text>
+<text x="1012" y="711" font-size="10.5" fill="#263238">2-word output queue drives the stream</text>
+<line x1="1000" y1="635" x2="700" y2="635" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="710" y="629" font-size="10.5" fill="#37474f" text-anchor="start">wr_en, wr_mask, wr_addr[7:0], wr_data[31:0]</text>
+<line x1="1000" y1="662" x2="700" y2="662" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<text x="710" y="656" font-size="10.5" fill="#37474f" text-anchor="start">rd_req, rd_addr[7:0], full_stall, all_sent</text>
+<line x1="700" y1="689" x2="1000" y2="689" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<text x="710" y="683" font-size="10.5" fill="#37474f" text-anchor="start">pix_take, rd_gnt, clr</text>
+<line x1="700" y1="716" x2="1000" y2="716" stroke="#00796b" stroke-width="1.8" marker-end="url(#t)"/>
+<text x="710" y="710" font-size="10.5" fill="#37474f" text-anchor="start">clr_o, cfg_o, total_pix, total_words</text>
+<path d="M688,100 L1440,100 L1440,745 L1330,745" fill="none" stroke="#6a1b9a" stroke-width="1.9" marker-end="url(#p)"/>
+<text x="720" y="92" font-size="10.5" fill="#6a1b9a" text-anchor="start" font-weight="bold">kp port 1 rdata[31:0]: to the controller (partial sums) and straight to out_ring (output words)</text>
+<rect x="1000" y="812" width="330" height="66" rx="9" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<path d="M1000,836 L1000,821 Q1000,812 1009,812 L1321,812 Q1330,812 1330,821 L1330,836 Z" fill="#546e7a"/>
+<text x="1012" y="828" font-size="13" font-weight="bold" fill="#ffffff">Output stream</text>
+<text x="1012" y="853" font-size="10.5" fill="#263238">out_data[31:0], out_valid  (out)</text>
+<text x="1012" y="868" font-size="10.5" fill="#263238">out_ready  (in)</text>
+<line x1="1090" y1="770" x2="1090" y2="812" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="1098" y="796" font-size="10.5" fill="#37474f" text-anchor="start">out_data[31:0], out_valid</text>
+<line x1="1280" y1="812" x2="1280" y2="770" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<text x="1288" y="796" font-size="10.5" fill="#37474f" text-anchor="start">out_ready</text>
+<rect x="20" y="740" width="620" height="140" rx="8" fill="#fafafa" stroke="#cfd8dc"/>
+<text x="34" y="762" font-size="12" fill="#263238" text-anchor="start" font-weight="bold">How to read this diagram</text>
+<line x1="34" y1="782" x2="84" y2="782" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="94" y="786" font-size="11" fill="#263238" text-anchor="start">data: pixels, sums, words, addresses</text>
+<line x1="34" y1="800" x2="84" y2="800" stroke="#e65100" stroke-width="1.8" marker-end="url(#o)"/>
+<text x="94" y="804" font-size="11" fill="#263238" text-anchor="start">control, handshake and stall</text>
+<line x1="34" y1="818" x2="84" y2="818" stroke="#00796b" stroke-width="1.8" marker-end="url(#t)"/>
+<text x="94" y="822" font-size="11" fill="#263238" text-anchor="start">configuration of the running job</text>
+<line x1="34" y1="836" x2="84" y2="836" stroke="#6a1b9a" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<text x="94" y="840" font-size="11" fill="#263238" text-anchor="start">SRAM access (both directions)</text>
+<text x="34" y="858" font-size="10" fill="#546e7a" text-anchor="start">clk and rst_n reach every block and are not drawn. Every connection shown is a</text>
+<text x="34" y="872" font-size="10" fill="#546e7a" text-anchor="start">port connection in conv_accel.v; sum_out reaches output_stage through the controller.</text>
+</svg>
