@@ -6,7 +6,7 @@ It uses an 8 × 8 weight-stationary systolic array with one hop per cycle and tw
 
 The submitted run is `ws1hop_8372064_15ns_d55` (`final/`). It has a 12.603 ns effective period,
 an area of 1.101 mm², and uses 36.96 mW. The design is described in [docs/design.md](docs/design.md),
-and its verification in [docs/Verification and Testing.md](docs/Verification%20and%20Testing.md).
+and its verification in [docs/verification.md](docs/verification.md).
 
 ## Layout
 

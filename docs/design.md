@@ -627,7 +627,7 @@ The output rule is tested exhaustively at unit level. The whole accelerator is t
 
 **A bug the tests found.** After the last pass of a job, the loader prefetches the next tile from the old kernel. If that finished on the edge where the next job was accepted, its update overrode the accept clears, and the new job's first pass used stale weights. It appeared only with output back pressure and back-to-back jobs with K above 8. The accept clears now come after the loader's updates (section 6.5). The directed tests `s8_bigk_out` and `s9_bigk_both` and the fuzz files `f004`, `f030`, `f044` and `f047` catch it. Every bug we planted deliberately was also caught.
 
-The full plan and results are in [`Verification and Testing.md`](Verification%20and%20Testing.md).
+The full plan and results are in [`verification.md`](verification.md).
 
 ---
 
