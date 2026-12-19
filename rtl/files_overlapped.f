@@ -1,0 +1,9 @@
+rtl/pe.v
+rtl/systolic_array.v
+rtl/pass_tracker.v
+rtl/pix_stream.v
+rtl/output_stage.v
+rtl/out_ring_overlapped.v
+rtl/mem_subsys.v
+rtl/controller_overlapped.v
+rtl/conv_accel_overlapped.v
