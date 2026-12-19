@@ -3,11 +3,19 @@
 //   - a job leaves S_RUN when its last pixel is written into the output ring
 //     (ring_last_wr), not when its last word is sent; its schedule, array and
 //     output stage are empty from then on, and the output ring sends the rest;
-//   - ready = idle and ring_room: the next job is accepted while the ring may still
-//     be sending the previous job's words (at most two jobs in flight);
 //   - done comes from the output ring (one pulse per job, in job order).
-// Everything a job clears at acceptance belongs to the schedule side, which is
-// empty when the job is accepted, exactly as in the base design.
+// Level B: acceptance and schedule start are separate events.
+//   accept: a job is accepted once the input side has taken the previous job's last
+//     row (ready = rst_done && !pend_v && !in_kern && !in_img).  The job's
+//     configuration goes to the pending set (p*), and the input loader (kernel into
+//     the kernel bank of the job, rows into absolute ring slots) starts at once, while
+//     the previous job may still run its schedule.
+//   sstart: the pending job becomes the schedule job when the schedule is empty
+//     (state == S_IDLE) and the output ring has room.  The pending set is promoted to
+//     the schedule set (lat_*, ...); the trackers, streams, feed, weight loader and
+//     partial-sum flags are cleared here, not at accept.
+//   At most three jobs are in flight: the oldest sends its words from the ring, the
+//   next one runs its schedule, the third one is loading or waiting to start.
 //
 // Schedule (all times in "steps": clock cycles in which the schedule advances,
 // i.e. adv = 1; a stall holds every step-based register):
@@ -114,8 +122,28 @@ module controller_overlapped (
     // =========================================================================
     localparam [1:0] S_IDLE = 2'd0, S_RUN = 2'd1;
 
-    reg [1:0] state;
+    reg [1:0] state;            // schedule state
     reg       rst_done;
+    reg       pend_v;           // a job is accepted and has not started its schedule
+    reg       ld_is_sched;      // the loader's job is the schedule job
+    reg       ld_bank;          // kernel bank of the loader's job
+    reg [4:0] s_sbase;          // ring slot of row 0 of the schedule job
+    reg [7:0] s_abs0;           // absolute row number of row 0 of the schedule job
+    reg       s_bank;           // kernel bank of the schedule job
+    // Pending set (captured at accept, promoted at sstart)
+    reg [6:0]  pn;
+    reg [4:0]  pk;
+    reg [5:0]  po;
+    reg [7:0]  psc;
+    reg [4:0]  psh;
+    reg        ptwo;
+    reg [5:0]  pl0, pl1;
+    reg [4:0]  plast;
+    reg [11:0] ptpix;
+    reg [9:0]  ptwords;
+    reg [4:0]  psbase;
+    reg [7:0]  pabs0;
+    reg        pbank;
 
     reg [6:0]  lat_n;
     reg [4:0]  lat_k;
@@ -123,12 +151,13 @@ module controller_overlapped (
     reg [5:0]  lm1_0, lm1_1;    // pass length - 1 (tile column 0 / 1)
     reg [4:0]  last_pair;
 
-    assign ready   = rst_done && (state == S_IDLE) && ring_room;
+    wire   run     = (state == S_RUN);
+    assign ready   = rst_done && !pend_v && !in_kern && !in_img;
     assign done    = ring_done;
     wire   accept  = ready && start;
-    assign job_clr = accept;
-    assign job_o   = c_o[5:0];
-    wire   run     = (state == S_RUN);
+    wire   sstart  = pend_v && !run && ring_room;
+    assign job_clr = sstart;
+    assign job_o   = po;
 
     // Values derived from the configuration when a job is accepted
     wire [6:0]  c_o      = cfg_image_size - {2'd0, cfg_kernel_size} + 7'd1;  // 1..63
@@ -159,28 +188,37 @@ module controller_overlapped (
     reg        in_img;          // loading the image
     reg [6:0]  ld_row;          // row being written
     reg [6:0]  ld_col;          // column of the next byte of that row
-    reg [4:0]  ld_slot;         // ring slot of ld_row (ld_row mod 24)
-    reg [6:0]  img_rows;        // image rows completely written
+    reg [4:0]  ld_slot;         // ring slot of ld_row (absolute row mod 24)
+    reg [7:0]  ld_abs;          // absolute number of ld_row (mod 256)
+    reg [6:0]  img_rows;        // image rows of the loader's job completely written
+    reg        kern_ld;         // the loader's kernel is completely written
     reg [10:0] iwords_q;        // image words of the job
 
     wire       in_loading  = in_kern || in_img;
-    wire [6:0] row_len     = in_kern ? {2'd0, lat_k} : lat_n;
+    wire [6:0] row_len     = in_kern ? {2'd0, pk} : pn;
     wire [6:0] row_rem     = row_len - ld_col;
     wire [2:0] need_bytes  = (row_rem >= 7'd4) ? 3'd4 : row_rem[2:0];
 
-    // Image rows may be written while they do not overwrite a row still in use:
-    // the slowest stream (A7) is in pair p_a7 and needs rows >= 2 * p_a7.
+    // Image rows may be written while they do not overwrite a row still in use.
+    //   - Rows of the schedule job: the slowest stream (A7) is in pair p_a7 and needs
+    //     rows >= 2 * p_a7 of that job, absolute row s_abs0 + 2 * p_a7; a row is free
+    //     when it is less than 24 rows above that.
+    //   - Rows of a job that has not started: its own rows 0.. are all still needed,
+    //     so it may not run more than 24 rows ahead (ld_row < 24).
     wire [4:0] p_a7;
     wire       done_a7;
-    wire [6:0] ring_lim  = {1'b0, p_a7, 1'b0} + 7'd24;
-    wire       img_space = done_a7 || (ld_row < ring_lim);
+    wire [7:0] need_abs  = s_abs0 + {2'd0, p_a7, 1'b0};
+    wire [7:0] ahead_a7  = ld_abs - need_abs;           // negative: not above the need
+    wire       ok_sched  = !run || done_a7 || ahead_a7[7] || (ahead_a7[6:0] < 7'd24);
+    wire       ok_self   = ld_is_sched || (ld_row < 7'd24);
+    wire       img_space = ok_sched && ok_self;
 
     wire       p0_free;         // no read on u_sram_img port 0 this cycle
     wire       can_emit = in_loading && (align_cnt >= need_bytes) &&
                           (in_kern || img_space);
     wire       emit_word = can_emit && p0_free;
     wire [2:0] cnt_after_em = emit_word ? (align_cnt - need_bytes) : align_cnt;
-    wire       can_accept   = run && in_loading && (rem_words != 11'd0) &&
+    wire       can_accept   = in_loading && (rem_words != 11'd0) &&
                               (cnt_after_em <= 3'd3);
 
     assign in_ready = can_accept;
@@ -201,7 +239,7 @@ module controller_overlapped (
                                       : shifted_buf;
     wire [2:0]  next_cnt    = take_in ? (cnt_after_em + 3'd4) : cnt_after_em;
 
-    wire [8:0] wr_addr = in_kern ? {3'b110, ld_row[3:0], ld_col[3:2]}
+    wire [8:0] wr_addr = in_kern ? {2'b11, ld_bank, ld_row[3:0], ld_col[3:2]}
                                  : {ld_slot, ld_col[5:2]};
     wire       row_last_word = (ld_col + {4'd0, need_bytes} >= row_len);
 
@@ -220,7 +258,7 @@ module controller_overlapped (
     wire       done_b0, ndone_b0;
 
     pass_tracker u_trk_b0 (
-        .clk(clk), .rst_n(rst_n), .clr(accept), .adv(adv && ph),
+        .clk(clk), .rst_n(rst_n), .clr(sstart), .adv(adv && ph),
         .two_tiles(two_tiles), .lm1_0(lm1_0), .lm1_1(lm1_1), .last_pair(last_pair),
         .p(p_b0), .kt(kt_b0), .n(n_b0), .done(done_b0),
         .lm1(lm1_b0), .np(np_b0), .nkt(nkt_b0), .ndone(ndone_b0));
@@ -241,7 +279,7 @@ module controller_overlapped (
         for (r = 0; r < 10; r = r + 1) begin : g_trk
             assign act_a[r] = (sig >= (4 * r + 4));
             pass_tracker u_trk (
-                .clk(clk), .rst_n(rst_n), .clr(accept), .adv(adv && !ph && act_a[r]),
+                .clk(clk), .rst_n(rst_n), .clr(sstart), .adv(adv && !ph && act_a[r]),
                 .two_tiles(two_tiles), .lm1_0(lm1_0), .lm1_1(lm1_1), .last_pair(last_pair),
                 .p(tp[5*r +: 5]), .kt(tkt[2*r +: 2]), .n(tn[6*r +: 6]), .done(tdone[r]),
                 .lm1(tlm1[6*r +: 6]), .np(tnp[5*r +: 5]), .nkt(tnkt[2*r +: 2]),
@@ -260,6 +298,9 @@ module controller_overlapped (
     // =========================================================================
     // Pixel streams and image SRAM port arbitration
     // =========================================================================
+    // Rows of the schedule job in the ring: all of them unless it is still loading
+    wire [6:0]  sch_rows = ld_is_sched ? img_rows : 7'd127;
+    wire        kern_ok  = !ld_is_sched || kern_ld;
     wire        req_b0, starve_b0;
     wire [8:0]  addr_b0;
     wire [7:0]  pix_b0;
@@ -270,8 +311,8 @@ module controller_overlapped (
     wire        gnt_b0 = req_b0;
 
     pix_stream #(.ROWOFS(7'd0), .WROW(5'd0)) u_str_b0 (
-        .clk(clk), .rst_n(rst_n), .clr(accept),
-        .cfg_n(lat_n), .cfg_k(lat_k), .rows_loaded(img_rows),
+        .clk(clk), .rst_n(rst_n), .clr(sstart),
+        .cfg_n(lat_n), .cfg_k(lat_k), .rows_loaded(sch_rows), .sbase(s_sbase),
         .p(p_b0), .kt(kt_b0), .n(n_b0), .done(done_b0),
         .lm1(lm1_b0), .np(np_b0), .nkt(nkt_b0), .ndone(ndone_b0),
         .rd_req(req_b0), .rd_addr(addr_b0), .rd_gnt(gnt_b0), .rd_data(img_p0_rdata),
@@ -286,8 +327,8 @@ module controller_overlapped (
         for (r = 0; r < 8; r = r + 1) begin : g_str
             wire [31:0] rdata = (r == 0 || r == 7) ? img_p0_rdata : img_p1_rdata;
             pix_stream #(.ROWOFS(STR_ROW[7*r +: 7]), .WROW(STR_WROW[5*r +: 5])) u_str (
-                .clk(clk), .rst_n(rst_n), .clr(accept),
-                .cfg_n(lat_n), .cfg_k(lat_k), .rows_loaded(img_rows),
+                .clk(clk), .rst_n(rst_n), .clr(sstart),
+                .cfg_n(lat_n), .cfg_k(lat_k), .rows_loaded(sch_rows), .sbase(s_sbase),
                 .p(tp[5*r +: 5]), .kt(tkt[2*r +: 2]), .n(tn[6*r +: 6]), .done(tdone[r]),
                 .lm1(tlm1[6*r +: 6]), .np(tnp[5*r +: 5]), .nkt(tnkt[2*r +: 2]),
                 .ndone(tndone[r]),
@@ -399,7 +440,6 @@ module controller_overlapped (
     reg       sh_infl_lo, sh_infl_hi;
     reg [31:0] sh_lo;
     reg [6:0] tok_age;          // steps since the last token (saturates at 64)
-    reg       kern_done;
     reg       sh_last;          // the last row shift of a load is under way
 
     // Token: one step before the first B sum of a pass that needs new weights
@@ -411,9 +451,9 @@ module controller_overlapped (
     wire [4:0] sh_krow = {sh_kt[1], 3'd0} + sh_rt;          // kernel row
     wire       sh_row_ok = (sh_krow < lat_k);
     assign sh_req  = sh_act && sh_row_ok && (sh_issued != 2'd2);
-    assign sh_addr = {3'b110, sh_krow[3:0], sh_kt[0], sh_issued[0]};
+    assign sh_addr = {2'b11, s_bank, sh_krow[3:0], sh_kt[0], sh_issued[0]};
 
-    wire sh_start = run && kern_done && !sh_ready && !sh_act && !sh_last && tok_age[6] &&
+    wire sh_start = run && kern_ok && !sh_ready && !sh_act && !sh_last && tok_age[6] &&
                     (two_tiles || !sh_once);
     wire sh_row_done = sh_act && (!sh_row_ok || sh_infl_hi);
 
@@ -486,6 +526,18 @@ module controller_overlapped (
         if (!rst_n) begin
             state      <= S_IDLE;
             rst_done   <= 1'b0;
+            pend_v     <= 1'b0;
+            ld_is_sched <= 1'b0;
+            ld_bank    <= 1'b1;     // the first job uses bank 0 (toggled at accept)
+            s_sbase    <= 5'd0;
+            s_abs0     <= 8'd0;
+            s_bank     <= 1'b0;
+            pn <= 7'd0;  pk <= 5'd0;  po <= 6'd0;  psc <= 8'd0;  psh <= 5'd0;
+            ptwo <= 1'b0;  pl0 <= 6'd0;  pl1 <= 6'd0;  plast <= 5'd0;
+            ptpix <= 12'd0;  ptwords <= 10'd0;  psbase <= 5'd0;  pabs0 <= 8'd0;
+            pbank <= 1'b0;
+            ld_abs     <= 8'd0;
+            kern_ld    <= 1'b0;
             lat_n      <= 7'd0;
             lat_k      <= 5'd0;
             lat_o      <= 6'd0;
@@ -529,7 +581,6 @@ module controller_overlapped (
             sa_sh_shift <= 1'b0;
             sa_sh_top  <= 64'd0;
             tok_age    <= 7'd64;
-            kern_done  <= 1'b0;
             sh_last    <= 1'b0;
             exb_v      <= 1'b0;
             exb_final  <= 1'b0;
@@ -540,49 +591,66 @@ module controller_overlapped (
             rst_done <= 1'b1;
 
             // ---------------- Job FSM ----------------
-            case (state)
-                S_IDLE: if (accept) begin
-                    lat_n      <= cfg_image_size;
-                    lat_k      <= cfg_kernel_size;
-                    lat_o      <= c_o[5:0];
-                    lat_scale  <= cfg_scale;
-                    lat_shift  <= cfg_shift;
-                    two_tiles  <= c_two;
-                    lm1_0      <= c_two ? c_l0m1_a[5:0] : c_nm1[5:0];
-                    lm1_1      <= c_two ? c_l1m1_a[5:0] : c_nm1[5:0];
-                    last_pair  <= c_o[5:1] - {4'd0, ~c_o[0]};    // ceil(O/2) - 1
-                    total_pix  <= c_opix;
-                    total_words <= c_opix3[11:2];
-                    iwords_q   <= c_nsq3[12:2];
-                    align_buf  <= 56'd0;
-                    align_cnt  <= 3'd0;
-                    rem_words  <= {3'd0, c_ksq3[9:2]};
-                    in_kern    <= 1'b1;
-                    in_img     <= 1'b0;
-                    ld_row     <= 7'd0;
-                    ld_col     <= 7'd0;
-                    ld_slot    <= 5'd0;
-                    img_rows   <= 7'd0;
-                    ph         <= 1'b1;
-                    sig        <= 6'd0;
-                    for (k = 0; k < 8; k = k + 1) feed[k] <= 8'd0;
-                    entb_need  <= 1'b0;
-                    sh_ready   <= 1'b0;
-                    sh_act     <= 1'b0;
-                    sh_kt      <= 2'd0;
-                    sh_once    <= 1'b0;
-                    sh_last    <= 1'b0;
-                    tok_age    <= 7'd64;
-                    kern_done  <= 1'b0;
-                    exb_v      <= 1'b0;
-                    state      <= S_RUN;
-                end
-                S_RUN:  if (ring_last_wr) state <= S_IDLE;
-                default: state <= S_IDLE;
-            endcase
+            // accept: the loader (input side) takes the job; configuration pending
+            if (accept) begin
+                pn         <= cfg_image_size;
+                pk         <= cfg_kernel_size;
+                po         <= c_o[5:0];
+                psc        <= cfg_scale;
+                psh        <= cfg_shift;
+                ptwo       <= c_two;
+                pl0        <= c_two ? c_l0m1_a[5:0] : c_nm1[5:0];
+                pl1        <= c_two ? c_l1m1_a[5:0] : c_nm1[5:0];
+                plast      <= c_o[5:1] - {4'd0, ~c_o[0]};    // ceil(O/2) - 1
+                ptpix      <= c_opix;
+                ptwords    <= c_opix3[11:2];
+                psbase     <= ld_slot;
+                pabs0      <= ld_abs;
+                ld_bank    <= !ld_bank;
+                pbank      <= !ld_bank;
+                pend_v     <= 1'b1;
+                ld_is_sched <= 1'b0;
+                iwords_q   <= c_nsq3[12:2];
+                align_buf  <= 56'd0;
+                align_cnt  <= 3'd0;
+                rem_words  <= {3'd0, c_ksq3[9:2]};
+                in_kern    <= 1'b1;
+                in_img     <= 1'b0;
+                kern_ld    <= 1'b0;
+                ld_row     <= 7'd0;
+                ld_col     <= 7'd0;
+                img_rows   <= 7'd0;
+            end
+            // sstart: the pending job becomes the schedule job
+            if (sstart) begin
+                lat_n      <= pn;
+                lat_k      <= pk;
+                lat_o      <= po;
+                lat_scale  <= psc;
+                lat_shift  <= psh;
+                two_tiles  <= ptwo;
+                lm1_0      <= pl0;
+                lm1_1      <= pl1;
+                last_pair  <= plast;
+                total_pix  <= ptpix;
+                total_words <= ptwords;
+                s_sbase    <= psbase;
+                s_abs0     <= pabs0;
+                s_bank     <= pbank;
+                pend_v     <= 1'b0;
+                ld_is_sched <= 1'b1;
+                ph         <= 1'b1;
+                sig        <= 6'd0;
+                for (k = 0; k < 8; k = k + 1) feed[k] <= 8'd0;
+                entb_need  <= 1'b0;
+                exb_v      <= 1'b0;
+                state      <= S_RUN;
+            end else if (state == S_RUN && ring_last_wr) begin
+                state      <= S_IDLE;
+            end
 
             // ---------------- Input aligner ----------------
-            if (run) begin
+            begin
                 if (emit_word || take_in) begin
                     align_buf <= next_buf;
                     align_cnt <= next_cnt;
@@ -593,11 +661,11 @@ module controller_overlapped (
                     if (row_last_word) begin
                         ld_col <= 7'd0;
                         if (in_kern) begin
-                            if (ld_row + 7'd1 == {2'd0, lat_k}) begin
+                            if (ld_row + 7'd1 == {2'd0, pk}) begin
                                 // Kernel complete; the image starts on a new word
                                 in_kern   <= 1'b0;
                                 in_img    <= 1'b1;
-                                kern_done <= 1'b1;
+                                kern_ld   <= 1'b1;
                                 ld_row    <= 7'd0;
                                 align_buf <= 56'd0;
                                 align_cnt <= 3'd0;
@@ -607,9 +675,10 @@ module controller_overlapped (
                             end
                         end else begin
                             ld_row   <= ld_row + 7'd1;
+                            ld_abs   <= ld_abs + 8'd1;
                             ld_slot  <= (ld_slot == 5'd23) ? 5'd0 : ld_slot + 5'd1;
                             img_rows <= ld_row + 7'd1;
-                            if (ld_row + 7'd1 == lat_n)
+                            if (ld_row + 7'd1 == pn)
                                 in_img <= 1'b0;
                         end
                     end else begin
@@ -655,7 +724,7 @@ module controller_overlapped (
                 psa_v <= 1'b1;
                 psa_d <= kp_p1_rdata[23:0];
             end
-            if (accept) begin
+            if (sstart) begin
                 psb_v <= 1'b0;  psb_infl <= 1'b0;
                 psa_v <= 1'b0;  psa_infl <= 1'b0;
             end
@@ -701,7 +770,7 @@ module controller_overlapped (
             // A new job drops any load still under way: after the last pass of a job
             // the loader prefetches the next tile from the old kernel, and that load
             // must not finish into the new job (this block comes last, so it wins).
-            if (accept) begin
+            if (sstart) begin
                 sh_ready    <= 1'b0;
                 sh_act      <= 1'b0;
                 sh_last     <= 1'b0;
