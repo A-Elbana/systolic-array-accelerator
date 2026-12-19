@@ -1,82 +1,103 @@
-//`timescale 1ns/1ps
+// tb_pe.v - unit test of one processing element (rtl/pe.v)
+//
+//   iverilog -g2005 -o pe.vvp tb/tb_pe.v rtl/pe.v && vvp -n pe.vvp
+//
+// Random inputs every cycle (applied on the falling edge, outputs checked after the rising
+// edge) against a reference model of the PE:
+//   - shadow weight: loaded from wsh_in when sh_shift = 1, also during a stall;
+//   - not stalled: pix_out <= pix_in, tok_out <= tok_in, sum_out <= sum_in + pix_in * w_act
+//     (24 bits), and w_act <= shadow weight when tok_in = 1 (from the next cycle on);
+//   - stalled: pixel, sum, token and active weight hold.
+// Directed cases: all-maximum operands, a token on every cycle, a long stall, and a reset in
+// the middle of the run. Prints PE_TESTS_PASSED or PE_TESTS_FAILED (n errors).
+`timescale 1ns/1ps
 module tb_pe;
-    reg         clk = 0, rst_n = 1;
-    reg         stall = 0, clear_acc = 0, drain_en = 0;
-    reg  [7:0]  pix_in = 0, w_in = 0;
-    reg         v_in = 0;
-    reg  [23:0] drain_in = 0;
-    wire [7:0]  pix_out, w_out;
-    wire        v_out;
-    wire [23:0] drain_out;
+    reg         clk = 0, rst_n = 0;
+    reg         stall = 0, sh_shift = 0, tok_in = 0;
+    reg  [7:0]  wsh_in = 0, pix_in = 0;
+    reg  [23:0] sum_in = 0;
+    wire [7:0]  wsh_out, pix_out;
+    wire        tok_out;
+    wire [23:0] sum_out;
 
-    integer errors = 0;
+    pe dut (.clk(clk), .rst_n(rst_n), .stall(stall), .sh_shift(sh_shift),
+            .wsh_in(wsh_in), .wsh_out(wsh_out), .tok_in(tok_in), .tok_out(tok_out),
+            .pix_in(pix_in), .pix_out(pix_out), .sum_in(sum_in), .sum_out(sum_out));
 
-    pe dut (
-        .clk(clk), .rst_n(rst_n),
-        .stall(stall), .clear_acc(clear_acc), .drain_en(drain_en),
-        .pix_in(pix_in), .pix_out(pix_out),
-        .w_in(w_in), .v_in(v_in), .w_out(w_out), .v_out(v_out),
-        .drain_in(drain_in), .drain_out(drain_out)
-    );
+    always #5 clk = ~clk;
 
-    always #5 clk = ~clk;   // 10ns clock period
+    // Reference model
+    reg  [7:0]  m_wsh = 0, m_wact = 0, m_pix = 0;
+    reg         m_tok = 0;
+    reg  [23:0] m_sum = 0;
+    integer     errors = 0, checks = 0, macs = 0, seed = 7, mode = 0, i;
 
-    task check;
-        input [23:0] exp_acc;
-        input [8*32-1:0] label;
-        begin
-            if (drain_out !== exp_acc) begin
-                $display("FAIL [%0s]: got %0d, expected %0d", label, drain_out, exp_acc);
-                errors = errors + 1;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            m_wsh <= 0; m_wact <= 0; m_pix <= 0; m_tok <= 0; m_sum <= 0;
+        end else begin
+            if (sh_shift) m_wsh <= wsh_in;
+            if (!stall) begin
+                if (tok_in) m_wact <= m_wsh;
+                m_tok <= tok_in;
+                m_pix <= pix_in;
+                m_sum <= sum_in + pix_in * m_wact;
+                macs  = macs + 1;
             end
         end
-    endtask
+    end
+
+    // Compare once the edge has settled
+    always @(posedge clk) begin
+        #1;
+        checks = checks + 1;
+        if (wsh_out !== m_wsh || pix_out !== m_pix || tok_out !== m_tok || sum_out !== m_sum) begin
+            errors = errors + 1;
+            if (errors <= 10)
+                $display("ERROR t=%0t: wsh %0d/%0d pix %0d/%0d tok %0d/%0d sum %0d/%0d (dut/model)",
+                         $time, wsh_out, m_wsh, pix_out, m_pix, tok_out, m_tok, sum_out, m_sum);
+        end
+    end
+
+    // Stimulus on the falling edge. mode 0: random; 1: maximum operands; 2: token every
+    // cycle; 3: long stall with shadow shifts.
+    always @(negedge clk) if (rst_n) begin
+        case (mode)
+            1: begin
+                stall = 0; sh_shift = $random(seed); tok_in = $random(seed);
+                wsh_in = 8'd255; pix_in = 8'd255; sum_in = 24'hFFFFFF - ($random(seed) & 24'h1FFFF);
+            end
+            2: begin
+                stall = ($random(seed) & 3) == 0; sh_shift = 1; tok_in = 1;
+                wsh_in = $random(seed); pix_in = $random(seed); sum_in = $random(seed);
+            end
+            3: begin
+                stall = 1; sh_shift = $random(seed); tok_in = $random(seed);
+                wsh_in = $random(seed); pix_in = $random(seed); sum_in = $random(seed);
+            end
+            default: begin
+                stall = ($random(seed) & 7) == 0; sh_shift = ($random(seed) & 3) == 0;
+                tok_in = ($random(seed) & 7) == 0;
+                wsh_in = $random(seed); pix_in = $random(seed); sum_in = $random(seed);
+            end
+        endcase
+    end
 
     initial begin
-        // 1. Async reset check
-        #1 rst_n = 0;
-        #3;
-        if (drain_out !== 24'd0 || pix_out !== 8'd0 || w_out !== 8'd0 || v_out !== 1'b0) begin
-            $display("FAIL [reset]: outputs not 0 during rst_n=0");
-            errors = errors + 1;
-        end
-        @(negedge clk); rst_n = 1;
-
-        // 2. Handout Fig. 1 MAC: 1*1 + 2*2 + 4*0 + 1*1 = 6
-        @(negedge clk); v_in = 1; pix_in = 8'd1; w_in = 8'd1;
-        @(posedge clk); #1; check(24'd1, "MAC step 1");
-        if (pix_out !== 8'd1 || w_out !== 8'd1 || v_out !== 1'b1) begin
-            $display("FAIL [forward]: 1-hop registers did not capture inputs");
-            errors = errors + 1;
-        end
-        @(negedge clk); pix_in = 8'd2; w_in = 8'd2;
-        @(posedge clk); #1; check(24'd5, "MAC step 2");
-        @(negedge clk); pix_in = 8'd4; w_in = 8'd0;
-        @(posedge clk); #1; check(24'd5, "MAC step 3");
-        @(negedge clk); pix_in = 8'd1; w_in = 8'd1;
-        @(posedge clk); #1; check(24'd6, "MAC step 4");
-
-        // 3. Hold when v_in == 0
-        @(negedge clk); v_in = 0; pix_in = 8'd99; w_in = 8'd99;
-        @(posedge clk); #1; check(24'd6, "hold v_in=0");
-
-        // 4. Clear + max-value K=16 test (256 * 255 * 255 = 16,646,400)
-        @(negedge clk); clear_acc = 1;
-        @(posedge clk); #1; check(24'd0, "clear_acc");
-        @(negedge clk); clear_acc = 0; v_in = 1; pix_in = 8'd255; w_in = 8'd255;
-        repeat (256) @(posedge clk);
-        #1; check(24'd16646400, "max K=16 acc");
-
-        // 5. Drain shift + stall freeze check
-        @(negedge clk); v_in = 0; drain_en = 1; drain_in = 24'd99;
-        @(posedge clk); #1; check(24'd99, "drain load 99");
-        @(negedge clk); stall = 1; drain_in = 24'd77;
-        @(posedge clk); #1; check(24'd99, "stall freeze");
-        @(negedge clk); stall = 0;
-        @(posedge clk); #1; check(24'd77, "drain resume 77");
-
-        if (errors == 0) $display("ALL_PE_TESTS_PASS (6/6 checks clean)");
-        else             $display("PE_TESTS_FAILED (%0d errors)", errors);
+        #32 rst_n = 1;
+        mode = 0; repeat (20000) @(negedge clk);
+        mode = 1; repeat (500)   @(negedge clk);
+        mode = 2; repeat (500)   @(negedge clk);
+        mode = 3; repeat (200)   @(negedge clk);
+        mode = 0; repeat (300)   @(negedge clk);
+        #2 rst_n = 0;                       // reset in the middle of the run
+        #10 rst_n = 1;
+        mode = 0; repeat (5000)  @(negedge clk);
+        @(posedge clk); #2;
+        if (errors == 0)
+            $display("PE_TESTS_PASSED (%0d cycles checked, %0d MACs)", checks, macs);
+        else
+            $display("PE_TESTS_FAILED (%0d errors in %0d cycles)", errors, checks);
         $finish;
     end
 endmodule
