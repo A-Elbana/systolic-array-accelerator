@@ -24,6 +24,10 @@ Suites:
   hs       handshake grid over stall_in, stall_out and start_delay
   long     files of 64 jobs (the testbench maximum)
   rand     bulk random: --count files of 1..12 jobs (default 500)
+  ovl      job boundaries of the overlapped version (bonus): tiny jobs (one output word)
+           back to back, large outputs (up to 993 words, 8 x the output ring) next to
+           tiny ones under heavy output stalls (the reader falls behind, the ring fills
+           and wraps across a job boundary), alternating K <= 8 / K > 8, start_delay 0
 """
 import argparse
 import math
@@ -271,8 +275,48 @@ def build_rand(arg, rng):
     return jobs
 
 
+# Job shapes of the ovl suite: (N, K)
+OVL_TINY  = [(16, 16), (16, 15), (17, 16), (16, 14)]          # O = 1..3: one or two words
+OVL_BIG   = [(64, 2), (64, 3), (63, 8), (64, 9), (60, 16)]    # 993 .. 507 words
+OVL_MID   = [(24, 5), (30, 12), (40, 3), (33, 9)]
+OVL_STALL = [dict(), dict(stall_out=(95, 40)), dict(stall_out=(98, 60)),
+             dict(stall_in=(50, 7), stall_out=(60, 9)), dict(stall_in=(95, 60)),
+             dict(stall_in=(30, 4), stall_out=(90, 30))]
+
+
+def suite_ovl(seed):
+    tasks = []
+    pats = ["tiny64", "big_tiny", "tiny_big", "alt", "mix"]
+    i = 0
+    for pat in pats:
+        for v, st in enumerate(OVL_STALL):
+            if pat == "tiny64" and v >= 3:
+                continue                    # 64 tiny jobs under three settings is enough
+            st = dict(st, start_delay=0 if v % 2 == 0 else 1)
+            tasks.append((f"ovl_{pat}_{v}", pat, st, seed + 31 * i, "ovl"))
+            i += 1
+    return tasks
+
+
+def build_ovl(pat, rng):
+    def job(shape):
+        N, K = shape
+        return mkjob(N, K, rng)
+    if pat == "tiny64":
+        return [job(rng.choice(OVL_TINY)) for _ in range(64)]
+    if pat == "big_tiny":
+        return [job(x) for b in rng.sample(OVL_BIG, 3) for x in (b, rng.choice(OVL_TINY),
+                                                             rng.choice(OVL_TINY))]
+    if pat == "tiny_big":
+        return [job(x) for b in rng.sample(OVL_BIG, 3) for x in (rng.choice(OVL_TINY), b)]
+    if pat == "alt":
+        return [job(rng.choice(OVL_BIG + OVL_MID) if n % 2 else rng.choice(OVL_TINY + OVL_MID))
+                for n in range(12)]
+    return [job(rng.choice(OVL_TINY + OVL_BIG + OVL_MID)) for _ in range(16)]
+
+
 BUILD = dict(grid=build_grid, onehot=build_onehot, posimg=build_posimg, leak=build_leak,
-             kpairs=build_kpairs, hs=build_hs, long=build_long, rand=build_rand)
+             kpairs=build_kpairs, hs=build_hs, long=build_long, rand=build_rand, ovl=build_ovl)
 
 OUT = None
 
@@ -302,7 +346,8 @@ def main():
         tasks = suite_rand(a.seed, a.count)
     else:
         tasks = dict(grid=suite_grid, onehot=suite_onehot, posimg=suite_posimg, leak=suite_leak,
-                     kpairs=suite_kpairs, hs=suite_hs, long=suite_long)[a.suite](a.seed)
+                     kpairs=suite_kpairs, hs=suite_hs, long=suite_long,
+                     ovl=suite_ovl)[a.suite](a.seed)
     with Pool(a.jobs) as p:
         n = sum(p.map(run_task, tasks, chunksize=1))
     print(f"{a.suite}: {len(tasks)} files, {n} jobs -> {OUT}")
