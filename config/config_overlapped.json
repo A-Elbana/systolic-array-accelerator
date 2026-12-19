@@ -4,7 +4,7 @@
     "dir::../rtl/pe.v",
     "dir::../rtl/systolic_array.v",
     "dir::../rtl/pass_tracker.v",
-    "dir::../rtl/pix_stream.v",
+    "dir::../rtl/pix_stream_overlapped.v",
     "dir::../rtl/output_stage.v",
     "dir::../rtl/out_ring_overlapped.v",
     "dir::../rtl/mem_subsys.v",

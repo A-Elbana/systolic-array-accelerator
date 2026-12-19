@@ -310,7 +310,7 @@ module controller_overlapped (
     reg  [7:0]  gnt_a;
     wire        gnt_b0 = req_b0;
 
-    pix_stream #(.ROWOFS(7'd0), .WROW(5'd0)) u_str_b0 (
+    pix_stream_overlapped #(.ROWOFS(7'd0), .WROW(5'd0)) u_str_b0 (
         .clk(clk), .rst_n(rst_n), .clr(sstart),
         .cfg_n(lat_n), .cfg_k(lat_k), .rows_loaded(sch_rows), .sbase(s_sbase),
         .p(p_b0), .kt(kt_b0), .n(n_b0), .done(done_b0),
@@ -326,7 +326,7 @@ module controller_overlapped (
     generate
         for (r = 0; r < 8; r = r + 1) begin : g_str
             wire [31:0] rdata = (r == 0 || r == 7) ? img_p0_rdata : img_p1_rdata;
-            pix_stream #(.ROWOFS(STR_ROW[7*r +: 7]), .WROW(STR_WROW[5*r +: 5])) u_str (
+            pix_stream_overlapped #(.ROWOFS(STR_ROW[7*r +: 7]), .WROW(STR_WROW[5*r +: 5])) u_str (
                 .clk(clk), .rst_n(rst_n), .clr(sstart),
                 .cfg_n(lat_n), .cfg_k(lat_k), .rows_loaded(sch_rows), .sbase(s_sbase),
                 .p(tp[5*r +: 5]), .kt(tkt[2*r +: 2]), .n(tn[6*r +: 6]), .done(tdone[r]),

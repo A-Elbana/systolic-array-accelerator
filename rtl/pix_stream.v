@@ -24,8 +24,7 @@ module pix_stream #(
     // Job configuration
     input  wire [6:0]  cfg_n,       // N
     input  wire [4:0]  cfg_k,       // K
-    input  wire [6:0]  rows_loaded, // image rows of the job already in the SRAM ring
-    input  wire [4:0]  sbase,       // ring slot of row 0 of the job
+    input  wire [6:0]  rows_loaded, // image rows already in the SRAM ring
 
     // Tracker of this stream
     input  wire [4:0]  p,
@@ -74,12 +73,10 @@ module pix_stream #(
     wire [4:0] t_wrow = WROW0 + {1'b0, t_kt[1], 3'd0};
     wire       t_need = !t_done && (t_wrow < cfg_k) && (t_row < cfg_n) && (t_col < cfg_n);
 
-    // Ring slot of the row: (sbase + t_row) mod 24 (t_row < 96, sbase < 24)
-    wire [6:0] t_slot0 = (t_row >= 7'd72) ? t_row - 7'd72 :
-                         (t_row >= 7'd48) ? t_row - 7'd48 :
-                         (t_row >= 7'd24) ? t_row - 7'd24 : t_row;
-    wire [6:0] t_slot1 = t_slot0 + {2'd0, sbase};
-    wire [6:0] t_slot  = (t_slot1 >= 7'd24) ? t_slot1 - 7'd24 : t_slot1;
+    // Ring slot of the row: t_row mod 24 (t_row < 96)
+    wire [6:0] t_slot = (t_row >= 7'd72) ? t_row - 7'd72 :
+                        (t_row >= 7'd48) ? t_row - 7'd48 :
+                        (t_row >= 7'd24) ? t_row - 7'd24 : t_row;
     wire [3:0] t_word = t_col[5:2];
 
     // ---------------- Word buffers ----------------------------------------------
