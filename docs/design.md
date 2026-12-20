@@ -924,6 +924,56 @@ This section records what each member did, based on the repository history on 20
 
 ---
 
+## 18. Bonus: overlapped jobs (level B)
+
+### 18.1 What level B does
+
+The base design accepts a job, runs it, and accepts the next one only when the previous job has left the schedule. Level B accepts the next job while the previous one is still computing or sending its words.
+
+- **Accept and start are two events.** A job is accepted as soon as the input side has taken the previous job's last row: `ready = rst_done && !pend_v && !in_kern && !in_img`. Its configuration goes into a pending set, and the input loader starts at once. The loader depends only on its own state, not on the schedule running.
+- **The schedule starts later.** When the schedule is empty and the output ring has room, the pending job becomes the schedule job (`sstart`). The pending set is promoted to the schedule set. The trackers, the pixel streams, the feed registers, the partial-sum flags, the shadow-weight loader, the token age and M and s are cleared or loaded there, not at accept.
+- **Two kernel banks.** The kernel is stored in one of two banks (`{2'b11, bank, row, word}`), alternating from job to job. The next job's kernel never overwrites the one that is being read.
+- **Absolute ring slots.** The 24-row image ring continues across jobs. Each job records the slot of its row 0 (`sbase`), and every pixel stream adds it to its row slot: `(row mod 24 + sbase) mod 24`.
+- **When a row may be written.** A row is written only if it is less than 24 rows above what the running schedule still needs (the slowest stream, A7, in pair `p_a7`). A job that has not started cannot run more than 24 rows ahead of its own row 0.
+- **The output ring is unchanged.** Its job-clear input is `sstart`. A third job starts only when the oldest job has been sent, so at most three jobs are in flight: one sending from the ring, one running its schedule, and one loading or waiting.
+
+`ready` rises once the last input row is in the SRAM. The handout asks for `ready` "as soon as the input side can take a new job", and before that point the input side cannot take the next job's rows.
+
+### 18.2 Files
+
+- `rtl/files_overlapped.f` lists the shared base files and `rtl/controller_overlapped.v`, `rtl/out_ring_overlapped.v`, `rtl/pix_stream_overlapped.v` and `rtl/conv_accel_overlapped.v`. The top module is still `conv_accel`.
+- `config/config_overlapped.json` is the base configuration with only `VERILOG_FILES` changed.
+- `final_overlapped/` holds the views of the run `ws1hop_ovB_27e539b_15ns_d55`, under the same file rules as `final/`.
+- No file of the base design is changed. The base RTL, `config/config.json` and `final/` are as submitted.
+
+### 18.3 Results
+
+| | Base | Overlapped (level B) |
+|---|--:|--:|
+| Effective period (15 ns − nom_tt setup slack) | 12.603 ns | 12.749 ns |
+| Area (std cells + macros) | 1,100,987 µm² | 1,112,675 µm² |
+| Power (`power__total`) | 36.96 mW | 35.72 mW |
+| Flip-flops (flattened synthesis) | 4,394 | 4,532 |
+| Batch total cycles, p6 (first acceptance to last done) | 15,592 | 15,392 |
+| Batch total cycles, 43 files (public + `tests/mine`, 323 jobs) | 1,743,570 | 1,678,896 (−3.7 %) |
+| Batch time, 43 files | 21.97 ms | 21.40 ms |
+
+*Table 5. Base and level B.*
+
+- The batch total is measured by `tb/batch_mon.v` from the first acceptance to the last done. For p6 it is 15,592, one more than the 15,591 of section 15, which is the sum of the two jobs' cycles.
+- Power is slightly lower although the design has more logic. This is placement variation between runs, not an effect of the design change.
+- The gain is small because under output back pressure the output stream is the bottleneck: the next job's words queue in the same 128-word ring. With an unlimited output buffer the bound would be about 20 %.
+
+### 18.4 Flow and verification
+
+- The flow finished with exit code 0. DRC (Magic and KLayout), LVS, antenna and XOR are 0.
+- At nom_tt, setup is +2.251 ns and hold is +0.289 ns. Slew and capacitance violations at nom_tt are 4,640 and 67.
+- RTL: public 6 of 6, `tests/mine` 37 of 37 and the `ovl` suite 27 of 27 (450 jobs). All words are identical to the base design.
+- Gate level on `final_overlapped/nl` (md5 `84f6cfc4371faf528270ff573e51b2e1`): 61 of 61 files, identical to RTL.
+- Every job is accepted before the previous job's done.
+
+---
+
 ## Appendix: reproducing the results
 
 ```bash

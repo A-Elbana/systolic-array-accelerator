@@ -115,3 +115,34 @@ All generators write tests with `model/gold.py`, in the format of the public tes
 python3 scripts/patch_sram_libs.py          # writes config/lib/ (already committed)
 cd ~/librelane && nix-shell --run "cd <repo> && librelane --run-tag <tag> config/config.json"
 ```
+
+## Overlapped version (bonus)
+
+Level B of the overlapped-jobs bonus accepts the next job while the current one is still running. It uses these files, and no base file is changed:
+
+- `rtl/files_overlapped.f`: the shared base files plus `rtl/controller_overlapped.v`, `rtl/out_ring_overlapped.v`, `rtl/pix_stream_overlapped.v` and `rtl/conv_accel_overlapped.v` (the top module is still `conv_accel`).
+- `config/config_overlapped.json`: the base configuration with only `VERILOG_FILES` changed.
+- `final_overlapped/`: the views of the flow run of this version.
+
+RTL test of one file (`<sram1k.v>` and `<sram2k.v>` are the two SRAM models of the PDK):
+
+```sh
+iverilog -g2005 -o ov.vvp tb/tb_conv_accel.v -f rtl/files_overlapped.f <sram1k.v> <sram2k.v>
+vvp -n ov.vvp +test=tests/public/p1
+```
+
+Gate level: compile the same testbench with `final_overlapped/nl/conv_accel.nl.v` as in the gate-level section above.
+
+Regression of a folder, on the overlapped RTL:
+
+```sh
+RTLF=rtl/files_overlapped.f scripts/runverif.sh <test_dir> <result_dir> rtl
+```
+
+and on its gate-level netlist:
+
+```sh
+scripts/runverif.sh <test_dir> <result_dir> gls final_overlapped/nl/conv_accel.nl.v
+```
+
+The `ovl` suite of `scripts/mkverif.py` builds the job-boundary tests, and `tb/batch_mon.v` and `tb/ovl_mon.v` measure the batch total and count the boundary cases.
