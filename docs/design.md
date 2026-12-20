@@ -928,7 +928,7 @@ This section records what each member did, based on the repository history on 20
 
 ### 18.1 What level B does
 
-The base design accepts a job, runs it, and accepts the next one only when the previous job has left the schedule. Level B accepts the next job while the previous one is still computing or sending its words.
+The base design accepts the next job only after the previous job's done, so while the last results stream out, the input side and the array wait. Level B accepts the next job while the previous one is still computing or sending its words.
 
 - **Accept and start are two events.** A job is accepted as soon as the input side has taken the previous job's last row: `ready = rst_done && !pend_v && !in_kern && !in_img`. Its configuration goes into a pending set, and the input loader starts at once. The loader depends only on its own state, not on the schedule running.
 - **The schedule starts later.** When the schedule is empty and the output ring has room, the pending job becomes the schedule job (`sstart`). The pending set is promoted to the schedule set. The trackers, the pixel streams, the feed registers, the partial-sum flags, the shadow-weight loader, the token age and M and s are cleared or loaded there, not at accept.
