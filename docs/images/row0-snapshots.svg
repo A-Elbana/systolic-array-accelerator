@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 740" width="1300" height="740" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>Array row 0 at cycles 7, 8 and 9</title>
+<defs><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#546e7a"/></marker></defs>
+<rect width="1300" height="740" fill="#ffffff"/>
+<text x="20" y="30" font-size="16" font-weight="bold" fill="#263238">Array row 0 at t = 7, 14 and 15</text>
+<text x="184.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 0</text>
+<text x="328.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 1</text>
+<text x="472.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 2</text>
+<text x="616.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 3</text>
+<text x="760.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 4</text>
+<text x="904.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 5</text>
+<text x="1048.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 6</text>
+<text x="1192.0" y="54" font-size="12" font-weight="bold" text-anchor="middle" fill="#546e7a">column 7</text>
+<line x1="120" y1="90" x2="1256" y2="90" stroke="#546e7a" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="696" y="83" font-size="12" text-anchor="middle" fill="#546e7a">pixels move one column to the right per cycle</text>
+<line x1="1256" y1="102" x2="120" y2="102" stroke="#546e7a" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="696" y="120" font-size="12" text-anchor="middle" fill="#546e7a">sums move one column to the left per cycle</text>
+<rect x="10" y="132" width="1280" height="185" rx="10" fill="#fafafa" stroke="#cfd8dc"/>
+<text x="22" y="166" font-size="20" font-weight="bold" fill="#263238">t = 7</text>
+<rect x="120" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="184.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W07</text>
+<rect x="130" y="172" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="184.0" y="192" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X10</text>
+<rect x="130" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="264" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="328.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W06</text>
+<rect x="274" y="172" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="328.0" y="192" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X03</text>
+<rect x="274" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="408" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="472.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W05</text>
+<rect x="418" y="172" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="472.0" y="192" font-size="12" text-anchor="middle" fill="#b0bec5">no pixel</text>
+<rect x="418" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="552" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="616.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W04</text>
+<rect x="562" y="172" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="616.0" y="192" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X02</text>
+<rect x="562" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="696" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="760.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W03</text>
+<rect x="706" y="172" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="760.0" y="192" font-size="12" text-anchor="middle" fill="#b0bec5">no pixel</text>
+<rect x="706" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="840" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="904.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W02</text>
+<rect x="850" y="172" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="904.0" y="192" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X01</text>
+<rect x="850" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="984" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="1048.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W01</text>
+<rect x="994" y="172" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="1048.0" y="192" font-size="12" text-anchor="middle" fill="#b0bec5">no pixel</text>
+<rect x="994" y="214" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="1128" y="144" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="1192.0" y="162" font-size="12" text-anchor="middle" fill="#78909c">weight W00</text>
+<rect x="1138" y="172" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="1192.0" y="192" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X00</text>
+<rect x="1138" y="214" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="1192.0" y="234" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o00</text>
+<text x="120" y="282" font-size="13" font-weight="bold" fill="#2e7d32">Products computed in this cycle:</text>
+<text x="388" y="282" font-size="12.5" fill="#1565c0" font-weight="bold">o00 += X00 x W00</text>
+<text x="120" y="304" font-size="12" fill="#546e7a">Green outline: a sum and a pixel of the same problem meet in that PE. o00 enters. The first problem-A pixel X10 is fed this cycle, so problem A has no sum yet.</text>
+<rect x="10" y="327" width="1280" height="185" rx="10" fill="#fafafa" stroke="#cfd8dc"/>
+<text x="22" y="361" font-size="20" font-weight="bold" fill="#263238">t = 14</text>
+<rect x="120" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="184.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W07</text>
+<rect x="130" y="367" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="184.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X07</text>
+<rect x="130" y="409" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="184.0" y="429" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o00</text>
+<rect x="264" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="328.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W06</text>
+<rect x="274" y="367" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="328.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X13</text>
+<rect x="274" y="409" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="408" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="472.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W05</text>
+<rect x="418" y="367" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="472.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X06</text>
+<rect x="418" y="409" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="472.0" y="429" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o01</text>
+<rect x="552" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="616.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W04</text>
+<rect x="562" y="367" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="616.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X12</text>
+<rect x="562" y="409" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="696" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="760.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W03</text>
+<rect x="706" y="367" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="760.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X05</text>
+<rect x="706" y="409" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="760.0" y="429" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o02</text>
+<rect x="840" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="904.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W02</text>
+<rect x="850" y="367" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="904.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X11</text>
+<rect x="850" y="409" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="984" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="1048.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W01</text>
+<rect x="994" y="367" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="1048.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X04</text>
+<rect x="994" y="409" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="1048.0" y="429" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o03</text>
+<rect x="1128" y="339" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="1192.0" y="357" font-size="12" text-anchor="middle" fill="#78909c">weight W00</text>
+<rect x="1138" y="367" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="1192.0" y="387" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X10</text>
+<rect x="1138" y="409" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="1192.0" y="429" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">sum o10</text>
+<text x="120" y="477" font-size="13" font-weight="bold" fill="#2e7d32">Products computed in this cycle:</text>
+<text x="388" y="477" font-size="12.5" fill="#1565c0" font-weight="bold">o00 += X07 x W07</text>
+<text x="553" y="477" font-size="12.5" fill="#1565c0" font-weight="bold">o01 += X06 x W05</text>
+<text x="718" y="477" font-size="12.5" fill="#1565c0" font-weight="bold">o02 += X05 x W03</text>
+<text x="883" y="477" font-size="12.5" fill="#1565c0" font-weight="bold">o03 += X04 x W01</text>
+<text x="1048" y="477" font-size="12.5" fill="#e65100" font-weight="bold">o10 += X10 x W00</text>
+<text x="120" y="499" font-size="12" fill="#546e7a">Green outline: a sum and a pixel of the same problem meet in that PE. o10 enters, the first problem-A sum. Both problems are now active.</text>
+<rect x="10" y="522" width="1280" height="185" rx="10" fill="#fafafa" stroke="#cfd8dc"/>
+<text x="22" y="556" font-size="20" font-weight="bold" fill="#263238">t = 15</text>
+<rect x="120" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="184.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W07</text>
+<rect x="130" y="562" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="184.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X14</text>
+<rect x="130" y="604" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="264" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="328.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W06</text>
+<rect x="274" y="562" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="328.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X07</text>
+<rect x="274" y="604" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="328.0" y="624" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o01</text>
+<rect x="408" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="472.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W05</text>
+<rect x="418" y="562" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="472.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X13</text>
+<rect x="418" y="604" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="552" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="616.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W04</text>
+<rect x="562" y="562" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="616.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X06</text>
+<rect x="562" y="604" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="616.0" y="624" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o02</text>
+<rect x="696" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#90a4ae" stroke-width="1.5"/>
+<text x="760.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W03</text>
+<rect x="706" y="562" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="760.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X12</text>
+<rect x="706" y="604" width="108" height="30" rx="6" fill="none" stroke="#cfd8dc" stroke-width="1.2" stroke-dasharray="4 3"/>
+<rect x="840" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="904.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W02</text>
+<rect x="850" y="562" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="904.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X05</text>
+<rect x="850" y="604" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="904.0" y="624" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o03</text>
+<rect x="984" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="1048.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W01</text>
+<rect x="994" y="562" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="1048.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">pixel X11</text>
+<rect x="994" y="604" width="108" height="30" rx="6" fill="#fff3e0" stroke="#e65100" stroke-width="1.8"/>
+<text x="1048.0" y="624" font-size="14" font-weight="bold" text-anchor="middle" fill="#e65100">sum o10</text>
+<rect x="1128" y="534" width="128" height="112" rx="8" fill="#ffffff" stroke="#2e7d32" stroke-width="3.5"/>
+<text x="1192.0" y="552" font-size="12" text-anchor="middle" fill="#78909c">weight W00</text>
+<rect x="1138" y="562" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="1192.0" y="582" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">pixel X04</text>
+<rect x="1138" y="604" width="108" height="30" rx="6" fill="#e3f2fd" stroke="#1565c0" stroke-width="1.8"/>
+<text x="1192.0" y="624" font-size="14" font-weight="bold" text-anchor="middle" fill="#1565c0">sum o04</text>
+<text x="120" y="672" font-size="13" font-weight="bold" fill="#2e7d32">Products computed in this cycle:</text>
+<text x="388" y="672" font-size="12.5" fill="#1565c0" font-weight="bold">o01 += X07 x W06</text>
+<text x="553" y="672" font-size="12.5" fill="#1565c0" font-weight="bold">o02 += X06 x W04</text>
+<text x="718" y="672" font-size="12.5" fill="#1565c0" font-weight="bold">o03 += X05 x W02</text>
+<text x="883" y="672" font-size="12.5" fill="#e65100" font-weight="bold">o10 += X11 x W01</text>
+<text x="1048" y="672" font-size="12.5" fill="#1565c0" font-weight="bold">o04 += X04 x W00</text>
+<text x="120" y="694" font-size="12" fill="#546e7a">Green outline: a sum and a pixel of the same problem meet in that PE. o04 enters. o00 has left row 0 and is now in row 1.</text>
+</svg>
