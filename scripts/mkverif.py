@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mkverif.py - verification suites for the accelerator (docs/Verification and Testing.md).
+"""mkverif.py - verification suites for the accelerator (docs/verification.md).
 
 usage: python3 scripts/mkverif.py <suite> <out_dir> [--seed S] [--count C] [--jobs P]
 Run from the repository root. Every test is written by model/gold.py (write_test), so the

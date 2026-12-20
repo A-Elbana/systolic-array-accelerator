@@ -4,7 +4,7 @@
 //   iverilog -g2005 -s tb_conv_accel -s cov_mon tb/tb_conv_accel.v tb/cov_mon.v -f rtl/files.f ...
 // It counts how often the rare internal situations of the design occur, so a passing
 // regression also shows that it reached the logic it was meant to test
-// (docs/Verification and Testing.md, Step 0). Counts are printed as "COV <name> <count>"
+// (docs/verification.md, Step 0). Counts are printed as "COV <name> <count>"
 // when the last job of the test is done.
 `timescale 1ns/1ps
 module cov_mon;

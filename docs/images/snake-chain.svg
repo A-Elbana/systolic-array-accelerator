@@ -1,0 +1,310 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" width="1100" height="800" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>Systolic array: snake partial-sum chain and pixel direction</title>
+<defs><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1565c0"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d32"/></marker></defs>
+<rect width="1100" height="800" fill="#ffffff"/>
+<text x="238.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 0</text>
+<line x1="238.0" y1="76" x2="238.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="318.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 1</text>
+<line x1="318.0" y1="76" x2="318.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="398.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 2</text>
+<line x1="398.0" y1="76" x2="398.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="478.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 3</text>
+<line x1="478.0" y1="76" x2="478.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="558.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 4</text>
+<line x1="558.0" y1="76" x2="558.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="638.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 5</text>
+<line x1="638.0" y1="76" x2="638.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="718.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 6</text>
+<line x1="718.0" y1="76" x2="718.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="798.0" y="62" font-size="12" text-anchor="middle" fill="#37474f">col 7</text>
+<line x1="798.0" y1="76" x2="798.0" y2="118" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/>
+<text x="210" y="44" font-size="12" fill="#2e7d32">sh_top[8c +: 8]: shadow weights enter row 0 and shift down one row per sh_shift</text>
+<text x="24" y="144.0" font-size="12.5" font-weight="bold" fill="#263238">row 0</text>
+<text x="24" y="159.0" font-size="10.5" fill="#546e7a">even</text>
+<rect x="210" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">7</text>
+<rect x="290" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">6</text>
+<rect x="370" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">5</text>
+<rect x="450" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">4</text>
+<rect x="530" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">3</text>
+<rect x="610" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">2</text>
+<rect x="690" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">1</text>
+<rect x="770" y="120" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="145.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">0</text>
+<line x1="290" y1="133" x2="266" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="266" y1="148" x2="290" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="370" y1="133" x2="346" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="346" y1="148" x2="370" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="450" y1="133" x2="426" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="426" y1="148" x2="450" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="530" y1="133" x2="506" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="506" y1="148" x2="530" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="610" y1="133" x2="586" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="586" y1="148" x2="610" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="690" y1="133" x2="666" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="666" y1="148" x2="690" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="770" y1="133" x2="746" y2="133" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="746" y1="148" x2="770" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="154" y1="148" x2="210" y2="148" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="152" y="143" font-size="10.5" text-anchor="end" fill="#1565c0">feed[0]</text>
+<line x1="224" y1="160" x2="224" y2="192" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="216.0" font-size="12.5" font-weight="bold" fill="#263238">row 1</text>
+<text x="24" y="231.0" font-size="10.5" fill="#546e7a">odd</text>
+<rect x="210" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">8</text>
+<rect x="290" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">9</text>
+<rect x="370" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">10</text>
+<rect x="450" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">11</text>
+<rect x="530" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">12</text>
+<rect x="610" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">13</text>
+<rect x="690" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">14</text>
+<rect x="770" y="192" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="217.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">15</text>
+<line x1="266" y1="205" x2="290" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="290" y1="220" x2="266" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="346" y1="205" x2="370" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="370" y1="220" x2="346" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="426" y1="205" x2="450" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="450" y1="220" x2="426" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="506" y1="205" x2="530" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="530" y1="220" x2="506" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="586" y1="205" x2="610" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="610" y1="220" x2="586" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="666" y1="205" x2="690" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="690" y1="220" x2="666" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="746" y1="205" x2="770" y2="205" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="770" y1="220" x2="746" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="882" y1="220" x2="826" y2="220" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="884" y="234" font-size="10.5" fill="#1565c0">feed[1]</text>
+<line x1="784" y1="232" x2="784" y2="264" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="288.0" font-size="12.5" font-weight="bold" fill="#263238">row 2</text>
+<text x="24" y="303.0" font-size="10.5" fill="#546e7a">even</text>
+<rect x="210" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">23</text>
+<rect x="290" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">22</text>
+<rect x="370" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">21</text>
+<rect x="450" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">20</text>
+<rect x="530" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">19</text>
+<rect x="610" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">18</text>
+<rect x="690" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">17</text>
+<rect x="770" y="264" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="289.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">16</text>
+<line x1="290" y1="277" x2="266" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="266" y1="292" x2="290" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="370" y1="277" x2="346" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="346" y1="292" x2="370" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="450" y1="277" x2="426" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="426" y1="292" x2="450" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="530" y1="277" x2="506" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="506" y1="292" x2="530" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="610" y1="277" x2="586" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="586" y1="292" x2="610" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="690" y1="277" x2="666" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="666" y1="292" x2="690" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="770" y1="277" x2="746" y2="277" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="746" y1="292" x2="770" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="154" y1="292" x2="210" y2="292" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="152" y="287" font-size="10.5" text-anchor="end" fill="#1565c0">feed[2]</text>
+<line x1="224" y1="304" x2="224" y2="336" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="360.0" font-size="12.5" font-weight="bold" fill="#263238">row 3</text>
+<text x="24" y="375.0" font-size="10.5" fill="#546e7a">odd</text>
+<rect x="210" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">24</text>
+<rect x="290" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">25</text>
+<rect x="370" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">26</text>
+<rect x="450" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">27</text>
+<rect x="530" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">28</text>
+<rect x="610" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">29</text>
+<rect x="690" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">30</text>
+<rect x="770" y="336" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="361.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">31</text>
+<line x1="266" y1="349" x2="290" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="290" y1="364" x2="266" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="346" y1="349" x2="370" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="370" y1="364" x2="346" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="426" y1="349" x2="450" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="450" y1="364" x2="426" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="506" y1="349" x2="530" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="530" y1="364" x2="506" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="586" y1="349" x2="610" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="610" y1="364" x2="586" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="666" y1="349" x2="690" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="690" y1="364" x2="666" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="746" y1="349" x2="770" y2="349" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="770" y1="364" x2="746" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="882" y1="364" x2="826" y2="364" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="884" y="378" font-size="10.5" fill="#1565c0">feed[3]</text>
+<line x1="784" y1="376" x2="784" y2="408" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="432.0" font-size="12.5" font-weight="bold" fill="#263238">row 4</text>
+<text x="24" y="447.0" font-size="10.5" fill="#546e7a">even</text>
+<rect x="210" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">39</text>
+<rect x="290" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">38</text>
+<rect x="370" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">37</text>
+<rect x="450" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">36</text>
+<rect x="530" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">35</text>
+<rect x="610" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">34</text>
+<rect x="690" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">33</text>
+<rect x="770" y="408" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="433.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">32</text>
+<line x1="290" y1="421" x2="266" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="266" y1="436" x2="290" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="370" y1="421" x2="346" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="346" y1="436" x2="370" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="450" y1="421" x2="426" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="426" y1="436" x2="450" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="530" y1="421" x2="506" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="506" y1="436" x2="530" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="610" y1="421" x2="586" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="586" y1="436" x2="610" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="690" y1="421" x2="666" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="666" y1="436" x2="690" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="770" y1="421" x2="746" y2="421" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="746" y1="436" x2="770" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="154" y1="436" x2="210" y2="436" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="152" y="431" font-size="10.5" text-anchor="end" fill="#1565c0">feed[4]</text>
+<line x1="224" y1="448" x2="224" y2="480" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="504.0" font-size="12.5" font-weight="bold" fill="#263238">row 5</text>
+<text x="24" y="519.0" font-size="10.5" fill="#546e7a">odd</text>
+<rect x="210" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">40</text>
+<rect x="290" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">41</text>
+<rect x="370" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">42</text>
+<rect x="450" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">43</text>
+<rect x="530" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">44</text>
+<rect x="610" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">45</text>
+<rect x="690" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">46</text>
+<rect x="770" y="480" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="505.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">47</text>
+<line x1="266" y1="493" x2="290" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="290" y1="508" x2="266" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="346" y1="493" x2="370" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="370" y1="508" x2="346" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="426" y1="493" x2="450" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="450" y1="508" x2="426" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="506" y1="493" x2="530" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="530" y1="508" x2="506" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="586" y1="493" x2="610" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="610" y1="508" x2="586" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="666" y1="493" x2="690" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="690" y1="508" x2="666" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="746" y1="493" x2="770" y2="493" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="770" y1="508" x2="746" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="882" y1="508" x2="826" y2="508" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="884" y="522" font-size="10.5" fill="#1565c0">feed[5]</text>
+<line x1="784" y1="520" x2="784" y2="552" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="576.0" font-size="12.5" font-weight="bold" fill="#263238">row 6</text>
+<text x="24" y="591.0" font-size="10.5" fill="#546e7a">even</text>
+<rect x="210" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">55</text>
+<rect x="290" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">54</text>
+<rect x="370" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">53</text>
+<rect x="450" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">52</text>
+<rect x="530" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">51</text>
+<rect x="610" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">50</text>
+<rect x="690" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">49</text>
+<rect x="770" y="552" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="577.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">48</text>
+<line x1="290" y1="565" x2="266" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="266" y1="580" x2="290" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="370" y1="565" x2="346" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="346" y1="580" x2="370" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="450" y1="565" x2="426" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="426" y1="580" x2="450" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="530" y1="565" x2="506" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="506" y1="580" x2="530" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="610" y1="565" x2="586" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="586" y1="580" x2="610" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="690" y1="565" x2="666" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="666" y1="580" x2="690" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="770" y1="565" x2="746" y2="565" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="746" y1="580" x2="770" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="154" y1="580" x2="210" y2="580" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="152" y="575" font-size="10.5" text-anchor="end" fill="#1565c0">feed[6]</text>
+<line x1="224" y1="592" x2="224" y2="624" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<text x="24" y="648.0" font-size="12.5" font-weight="bold" fill="#263238">row 7</text>
+<text x="24" y="663.0" font-size="10.5" fill="#546e7a">odd</text>
+<rect x="210" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="238.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">56</text>
+<rect x="290" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="318.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">57</text>
+<rect x="370" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="398.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">58</text>
+<rect x="450" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="478.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">59</text>
+<rect x="530" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="558.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">60</text>
+<rect x="610" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="638.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">61</text>
+<rect x="690" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="718.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">62</text>
+<rect x="770" y="624" width="56" height="40" rx="5" fill="#e8f5e9" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="798.0" y="649.0" font-size="14" font-weight="bold" text-anchor="middle" fill="#1b5e20">63</text>
+<line x1="266" y1="637" x2="290" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="290" y1="652" x2="266" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="346" y1="637" x2="370" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="370" y1="652" x2="346" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="426" y1="637" x2="450" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="450" y1="652" x2="426" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="506" y1="637" x2="530" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="530" y1="652" x2="506" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="586" y1="637" x2="610" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="610" y1="652" x2="586" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="666" y1="637" x2="690" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="690" y1="652" x2="666" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="746" y1="637" x2="770" y2="637" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/>
+<line x1="770" y1="652" x2="746" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<line x1="882" y1="652" x2="826" y2="652" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/>
+<text x="884" y="666" font-size="10.5" fill="#1565c0">feed[7]</text>
+<line x1="896" y1="133" x2="826" y2="133" stroke="#c62828" stroke-width="2.2" marker-end="url(#r)"/>
+<text x="900" y="129" font-size="11" font-weight="bold" fill="#c62828">sum_in, tok_in</text>
+<text x="900" y="143" font-size="10.5" fill="#c62828">enter PE(0,7), position 0</text>
+<line x1="826" y1="637" x2="896" y2="637" stroke="#c62828" stroke-width="2.2" marker-end="url(#r)"/>
+<text x="900" y="619" font-size="11" font-weight="bold" fill="#c62828">sum_out</text>
+<text x="900" y="632" font-size="10.5" fill="#c62828">leaves PE(7,7), position 63</text>
+<line x1="24" y1="708" x2="70" y2="708" stroke="#c62828" stroke-width="1.8" marker-end="url(#r)"/><text x="78" y="712" font-size="11.5" fill="#263238">partial sum: one register per hop, number in each PE = chain position 8r + (7 - c) on even rows, 8r + c on odd rows</text>
+<line x1="24" y1="732" x2="70" y2="732" stroke="#1565c0" stroke-width="1.8" marker-end="url(#b)"/><text x="78" y="736" font-size="11.5" fill="#263238">pixel: one register per hop, always against the sum of its row</text>
+<line x1="24" y1="756" x2="70" y2="756" stroke="#2e7d32" stroke-width="1.8" marker-end="url(#g)"/><text x="78" y="760" font-size="11.5" fill="#263238">shadow weight: shifts down a column, copied into the active weight when the token passes</text>
+</svg>
