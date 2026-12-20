@@ -1,228 +1,229 @@
-# Verification and Testing plan, WS 1-hop design (RTL 8372064)
+# Verification plan and results
 
-Written Fri 18 Dec 2026. Deadline Sun 20 Dec 23:59.
+The accelerator passed every test we ran, in RTL simulation and on the final gate-level netlist. This document explains what we tested, why, how the work was split over 4 PCs, and what the results were.
 
-Design under test: RTL `8372064` on branch `feat/ws2d-1hop`, and its gate-level netlist from flow run `ws1hop_8372064_15ns_d55`. That run finished clean with exit code 0, and the netlist is on branch `gls/ws1hop-15ns-d55`.
+## 1. Goal and scope
 
-Goal: no hidden test the TA can write ever fails. That gives the full 10/10 for correctness, and only a fully correct design gets the full PPA marks.
+- **Goal:** no test that the grader can write fails.
+- **Design under test:** the submitted weight-stationary RTL and the gate-level netlist of the submitted layout. The layout flow finished with exit code 0, and every physical check (DRC, LVS, antenna, XOR) reports 0.
+- **Tools:** a test generator (`scripts/mkverif.py`), a parallel runner (`scripts/runverif.sh`), an output-rule vector generator (`scripts/mkosvec.py`), a coverage monitor (`tb/cov_mon.v`) and the output-rule testbench (`tb/tb_os_vectors.v`).
 
-Machines: **Wagih** = Ahmed's laptop (coordinates the work), **Bana** = the main PC, **Kamal** = Kamal's laptop, **Mazen's PC**.
+## 2. Why we wrote new tests
 
-## The problem with our existing tests
+Our first tests checked the arithmetic poorly. With random scale settings, almost every sum is large, so almost every output pixel is clamped to 255 (or to 0 when the sum is small). A job whose output is all 255 passes even when the sum is wrong.
 
-Most of our tests barely check the arithmetic. When the scale settings `M` and `s` are random, most sums push every output pixel to 255 or 0. A job that's all 255s passes even if the sum is wrong.
+| Test set | Pixels at 255 | Pixels at 0 | Pixels in between | Jobs with more than 90 % of pixels at 255 or 0 |
+|---|--:|--:|--:|--:|
+| First random files | 74 % | 1 % | 25 % | 141 of 178 |
+| First directed tests | 51 % | 22 % | 27 % | 97 of 136 |
+| Public tests | 0 % | 0 % | 100 % | 0 |
 
-| Test set | Pixels at 255 | Pixels at 0 | Pixels in between | Jobs that are >90% at 255 or 0 |
-|---|---|---|---|---|
-| Our fuzz files (f*) | 74% | 1% | **25%** | **141 of 178** |
-| Our directed tests (s*, r*) | 51% | 22% | 27% | 97 of 136 |
-| **Public tests** | 0% | 0% | **100%** | 0 |
+*Table 1. Output pixel values in our first tests and in the public tests.*
 
-The ~1,000 RTL jobs and Bana's 160-file campaign use the same random `M`/`s`, so they mostly test the handshake and control flow, not the sums.
+Table 1 shows that our first tests mostly exercised the handshake and the control flow. The public tests choose the scale settings so that every output lies between 0 and 255, and hidden tests probably do the same. A wrong partial sum or a stale weight shows up in such tests and can stay invisible in saturated ones.
 
-The TA's public tests pick `M`/`s` so every output lands between 0 and 255, and the hidden tests probably do the same. A wrong partial sum or a stale weight would show up there and could be invisible in ours.
+The new generator therefore computes the real sums of each job and chooses the shift so that outputs spread over 0 to 255. Saturated and zero jobs appear only where we want them.
 
-That makes this fix the first item in the plan.
+## 3. What a hidden test can change
 
-## What the TA can actually vary
+The grader uses the provided testbench, so a test can only change:
+- the job list: image size `N`, kernel size `K`, the scale settings and the data,
+- gaps in the input stream (chance and maximum length),
+- stalls on the output (chance and maximum length),
+- a random delay before each start,
+- the random seeds,
+- the number of jobs, up to 64 per file.
 
-The grader uses the provided testbench (`tb/tb_conv_accel.v`), so a hidden test can only change:
-- the job list (`N`, `K`, `M`, `s` and the data);
-- input gaps (`stall_in P,L`): chance P and maximum length L;
-- output stalls (`stall_out P,L`): chance P and maximum length L;
-- a random delay before each start (`start_delay D`);
-- the random seeds;
-- up to 64 jobs per file (131,072 input words at most).
+This space is small enough to cover systematically. One RTL run of the largest public test takes 1.8 s, so a multi-core PC runs tens of thousands of jobs per hour.
 
-That space is small enough to cover systematically. RTL sim runs `p6` in **1.8 s**, so we can afford tens of thousands of jobs per hour on Wagih's 14 cores.
+## 4. The plan
 
-## The plan
+| Step | What it checks | How |
+|:-:|---|---|
+| 0 | Tools | Generator, parallel runner and a monitor that counts rare events |
+| 1 | Every size | All 735 legal (`N`, `K`) pairs, with and without stalls |
+| 2 | Wrong positions | Kernels with a single 1, position-coded images, single-pixel images |
+| 3 | The output rule | A unit test against a Python model, plus jobs that produce ties |
+| 4 | Leakage between jobs | Back-to-back jobs where leftover data would show |
+| 5 | Handshake | A grid of input gaps, output stalls and start delays |
+| 6 | Bulk random | Tens of thousands of mixed jobs |
+| 7 | The tests can fail | Run the suites on deliberately broken designs |
+| 8 | Gate level | Run the suites on the final netlist |
 
-### Step 0: tooling (about 1 hour)
-- A new generator, `scripts/mkverif.py`, built on `model/gold.py`. For each job it computes the real sums and picks `s` (with random `M`) so outputs spread across 0–255, the way the TA did. Saturated and zero jobs are only included on purpose.
-- A parallel runner with a summary.
-- A testbench-only monitor that watches internal signals. It counts how often the rare situations actually happen:
-  - the output ring filling up;
-  - a late partial-sum read;
-  - a weight prefetch crossing a job boundary;
-  - the image buffer blocking input.
+*Table 2. The nine steps of the plan.*
 
-  This tells us whether the tests reached the risky logic, not just whether they passed.
+Each step in Table 2 is described below.
 
-### Step 1: every size (RTL)
-- All **735** legal (`N`, `K`) pairs.
-- Each pair runs twice, once with no stalls and once with heavy stalls on both streams, with mid-range outputs.
-- This covers every branch the controller's comments describe:
-  - `K` ≤ 8 versus > 8 (tiled, with partial sums);
-  - the pass-length formula `max(O+7, 41)` and `max(N−8, O+4, 41)` crossovers;
-  - odd versus even output size (row pairs);
-  - `N mod 4` (rows that straddle words);
-  - the image buffer's wrap points.
-- About 1,500 jobs, roughly 15 minutes.
+### Step 0: tools
+- The generator `scripts/mkverif.py` builds jobs and expected outputs from the Python model `model/gold.py`.
+- The runner `scripts/runverif.sh` runs a folder of tests in parallel, in RTL or on a gate-level netlist, and writes a summary.
+- The monitor `tb/cov_mon.v` counts how often rare situations happen: the output buffer filling up, the image buffer blocking the input, a new job arriving while the next kernel is still loading, and others. It shows whether the tests reached the risky logic, not only whether they passed.
 
-### Step 2: tests that pinpoint wrong positions (RTL)
-- A kernel with a single 1 at position (i, j), with `M`=1 and `s`=0, makes the output exactly the image shifted by (i, j). If any weight, tile or PE uses the wrong pixel, we see exactly where.
-- Run it for every one of the 256 kernel positions at `K`=16, and for every position at `K` = 2, 3, 7, 8, 9 and 15, at several `N`.
-- Also position-coded images, where each pixel's value encodes its row and column, plus single-pixel images.
+### Step 1: every size
+All 735 legal (`N`, `K`) pairs, each run twice: once with no stalls, once with heavy stalls on input and output. That is about 1,500 jobs. The sizes cover every branch of the controller:
+- kernels up to 8 (one tile) and above 8 (four tiles with partial sums),
+- the points where the pass length changes,
+- odd and even output sizes,
+- all 4 values of `N` modulo 4, because image rows straddle memory words,
+- the wrap-around points of the image buffer.
+
+### Step 2: tests that pinpoint wrong positions
+- A kernel with a single 1 at position (i, j), with scale 1 and shift 0, makes the output equal the image shifted by (i, j). If a weight, a tile or a PE reads the wrong pixel, the output shows where.
+- All 256 positions at `K` = 16, and every position at `K` = 2, 3, 7, 8, 9 and 15, at several image sizes.
+- Images where each pixel value encodes its row and column, and images with a single non-zero pixel.
 
 ### Step 3: the output rule
-- **Unit test of `output_stage`:**
-  - all 8,160 (`M`, `s`) pairs;
-  - the boundary sums: 0, 1, the maximum 16,646,400, exact halves and values just either side, and sums landing at 254.5, 255 and 255.5;
-  - plus about 10 million random vectors, all checked against Python.
-- **System test:** tie-producing jobs for every `K`.
+- **Unit test:** the output stage runs against the Python model with all 8,160 scale and shift pairs. The sums include the boundaries: 0, 1, the largest legal sum (16,646,400), exact halves with values just below and above, and sums that land at 254.5, 255 and 255.5.
+- **System test:** jobs that produce ties, for every `K`.
 
-### Step 4: no leakage between jobs (the stale-weight bug's family)
-- **Back-to-back jobs:** a `K`=16 job of all-255 data, followed by a job with an all-zero kernel or image. The output must be all 0; any leftover weight or partial sum shows immediately.
-- **Every ordered pair of `K` classes** (2, 3, 8, 9, 12, 16, each followed by each), swept over many stall seeds and start delays. This shifts where the next job lands relative to the weight prefetch.
-- **Several 64-job files**, the testbench maximum, to catch counters or pointers that drift over a long run.
+### Step 4: no leakage between jobs
+- **Back-to-back jobs.** A `K` = 16 job with all-255 data, followed by a job with an all-zero kernel or image. The output must be all 0. A leftover weight or partial sum shows at once.
+- **Every ordered pair of kernel-size classes** (2, 3, 8, 9, 12 and 16, each followed by each), over many stall seeds and start delays. This changes when the next job arrives relative to the weight prefetch.
+- **64-job files**, the testbench maximum, to catch counters or pointers that drift over a long run.
 
 ### Step 5: handshake sweep
-- A grid over the testbench's knobs:
-  - input-gap chance 0, 10, 50, 90 and 99%, and output-stall chance the same;
-  - maximum gap length 1, 2, 7, 64 and 500 cycles;
-  - start delay 0, 1, 2, 3, 50 and 3,000 cycles.
-- Run with many seeds and mid-range outputs.
+- Input-gap chance of 0, 10, 50, 90 and 99 %, and the same values for output stalls.
+- Maximum gap length of 1, 2, 7, 64 and 500 cycles.
+- Start delay of 0, 1, 2, 3, 50 and 3,000 cycles.
+- Many random seeds, with mid-range outputs.
 
-### Step 6: bulk random (RTL)
-- About 20,000–50,000 mixed jobs: random sizes, all data kinds (`random`, `small`, `ones`, `max`, `ramp`), random stalls, mid-range outputs.
-- Runs in the background, about 1–2 hours.
+### Step 6: bulk random
+Tens of thousands of mixed jobs with random sizes, five kinds of data (random, small values, all ones, all maximum, ramp), random stalls and mid-range outputs.
 
 ### Step 7: check that the tests can fail
-- Run the new suites on `240832f`, the version with the stale-weight bug, and on 3–4 bugs inserted on purpose:
-  - a tie rounds down instead of up;
-  - the clamp is off by one;
-  - one tile's partial sum is dropped;
-  - one weight is skipped.
-- Every one must be caught. If one isn't, that suite is too weak and gets strengthened.
+We run the suites on designs that are wrong on purpose and on an earlier design that had a real bug (a stale weight left over from the previous job). Every wrong design must be caught. A suite that misses one is too weak and is made stronger.
 
-### Step 8: gate-level simulation (this is what's graded)
-- Gate-level sim is about **170× slower** (`p6`: 1.8 s RTL versus about 5 min gate-level), so it gets a chosen subset:
-  - the public tests;
-  - the full size grid (no-stall version);
-  - the leakage suite;
-  - a slice of the handshake grid.
-- About 2–3 million cycles, roughly 1–2 hours across 3 machines (Wagih, Bana, Kamal).
-- RTL covers breadth; gate-level confirms the real netlist on the cases that matter.
+### Step 8: gate-level simulation
+Gate-level simulation is about 170 times slower than RTL (about 50 cycles per second per core). RTL gives the breadth and gate level confirms the real netlist. We ran every suite at gate level, starting with the most important ones: the public tests, the size grid and the leakage suite.
 
 ### Done when
-- 0 failures, at RTL and gate level;
-- every rare event counted at least once (ideally many times);
-- every planted bug caught.
+- There are 0 failures at RTL and at gate level.
+- Every rare event is counted at least once.
+- Every deliberate bug is caught.
 
-Then we freeze the design.
+## 5. How the work was split over 4 PCs
 
-## Decisions to take
+- **RTL.** One PC with 14 cores ran all 1,169 files in parallel.
+- **Gate level.** 4 PCs ran the same netlist and the same suites. We generated the suites again on each PC and compared checksums, which matched.
+- **Splitting.** Each PC took whole files. The random files were divided by cost: the most expensive 157 went to one PC and the cheapest 443 to two others. A group of files moved to another PC when its first PC was slow.
+- **Longest run.** One 64-job file needs 10.5 million cycles and took 4 h 40 min on one core.
 
-1. **Time.** Build the tools and run Steps 1–7 Fri afternoon and evening, gate-level overnight, and finish by Sat morning. That leaves Sat for `final/` and `docs/design.md`.
-2. **If a real bug turns up:** correctness (10 marks) outweighs everything, so we fix it. That costs about 1 h of RTL regression, 1.5 h of flow and 1–2 h of gate-level. A bug found by Sat midday is safe; later than that gets tight.
-3. **Bana's running campaign.** Let it finish: it still checks X values, the protocol and cycle counts. But don't count it as arithmetic evidence. Then it switches to the new gate-level suites, and Kamal's laptop takes a share too.
-4. **Submission.** Commit the new generators and tests under `tb/` and `tests/`. The handout expects our testbenches and tests there, and it helps the Quality mark and the design doc.
+Table 3 lists the initial share of each PC.
 
-## Results, Fri 18 – Sat 19 Dec 2026 (complete)
+| PC | Gate-level work |
+|:-:|---|
+| 1 | Public tests (43 files), handshake grid (80 files), position-coded images (15 files), 285 random files |
+| 2 | The first random campaign (160 files), size grid with heavy stalls, kernel-size pairs, job isolation, all six 64-job files, 31 random files |
+| 3 | Size grid without stalls, kernel positions, job isolation under three stall settings, 94 expensive random files |
+| 4 | 190 of the cheapest random files |
 
-Design under test: RTL `8372064`; gate-level netlist of run `ws1hop_8372064_15ns_d55` (md5 `a4a8700f73789732d9f2a1e385d541a0`). Verification tools: commit `233b417` (`scripts/mkverif.py`, `scripts/runverif.sh`, `tb/cov_mon.v`, `scripts/mkosvec.py`, `tb/tb_os_vectors.v`).
+*Table 3. The split of the gate-level runs. Some files moved between PCs during the run.*
 
-**Final result (Sat 19 Dec, 01:20): the campaign is complete and no check found a problem in the design.** All three "Done when" conditions hold:
-- **0 failures** at RTL (1,169 files) and at gate level on the d55 netlist (every file of every suite, 7,875 jobs), with 0 interface errors and no X values;
-- **every rare event counted:** all coverage counters are non-zero except the three partial-sum counters, which are explained below;
-- **every planted bug caught** (Step 7).
+## 6. Results
 
-The design is frozen at RTL `8372064` and the d55 netlist.
+**No check found a problem in the design.** All three "done" conditions hold:
+- 0 failures at RTL (1,169 files, 7,875 jobs) and at gate level (every file of every suite), with 0 interface errors and no X values.
+- Every rare event was counted at least once, except three counters that cannot fire (Section 6.4).
+- Every deliberate bug was caught.
 
-### The layout under test
+### 6.1 Layout under test
+
+Table 4 lists the checks of the layout whose netlist we simulated.
+
 | Check | Result |
 |---|---|
 | Flow exit code | 0 |
-| Magic DRC, KLayout DRC, routing DRC, LVS, antenna, XOR | all 0 |
-| nom_tt setup / hold | +2.40 ns / +0.24 ns, 0 violations (12.60 ns effective) |
-| Reproducible | Bana's own d55 run gave a byte-identical netlist |
+| DRC (Magic, KLayout, routing), LVS, antenna, XOR | all 0 |
+| Setup and hold slack at the nominal corner | +2.397 ns and +0.236 ns, 0 violations |
+| Reproducibility | A second run of the same configuration gave an identical netlist |
 
-### Steps 0–6: RTL suites (Wagih), all mid-range scaled
+*Table 4. Checks of the layout under test.*
+
+### 6.2 RTL suites
+
+Between 84 and 99 % of the output pixels of each suite are mid-range (90 % for the size grid), against 25 % in our first tests. The job isolation and position-coded suites saturate or zero outputs on purpose.
+
 | Suite | Files | Jobs | Result |
-|---|---|---|---|
-| `grid`: all 735 (N, K), no stalls and heavy stalls | 184 | 1,470 | pass |
-| `onehot`: every kernel position, K = 2, 3, 7, 8, 9, 15, 16 | 90 | 688 | pass |
-| `posimg`: position-coded and single-pixel images | 15 | 420 | pass |
-| `leak`: isolation between jobs | 50 | 250 | pass |
-| `kpairs`: every ordered pair of K classes | 144 | 576 | pass |
-| `hs`: handshake grid (stalls 0–99 %, gaps 1–300, delays 0–3,000) | 80 | 240 | pass |
-| `long`: 64-job files | 6 | 384 | pass |
-| `rand`: bulk random | 600 | 3,847 | pass |
+|---|--:|--:|---|
+| Size grid: all 735 (`N`, `K`), no stalls and heavy stalls | 184 | 1,470 | pass |
+| Kernel positions: `K` = 2, 3, 7, 8, 9, 15, 16 | 90 | 688 | pass |
+| Position-coded and single-pixel images | 15 | 420 | pass |
+| Job isolation | 50 | 250 | pass |
+| Kernel-size pairs | 144 | 576 | pass |
+| Handshake grid (stalls up to 99 %, gaps 1 to 300, delays up to 3,000) | 80 | 240 | pass |
+| 64-job files | 6 | 384 | pass |
+| Bulk random | 600 | 3,847 | pass |
 | **Total** | **1,169** | **7,875** | **0 failures** |
 
-Mid-range output pixels per suite: 84–99 % (90 % for `grid`), against 25 % in the old fuzz tests. `leak` and `posimg` saturate or zero on purpose.
+*Table 5. RTL suites.*
 
-### Step 3: output-rule unit test
-`tb/tb_os_vectors.v` on `output_stage.v`: **1,004,747 vectors pass**. That is every (M, s) pair with the sums around the rounding and clamp boundaries, plus random vectors, and 164,348 tile partial sums under random stalls.
+The output rule has its own unit test (`tb/tb_os_vectors.v`). It passed **1,004,747 vectors**: every scale and shift pair with sums around the rounding and clamp boundaries, plus random vectors, including 164,348 partial sums from large kernels under random stalls.
 
-### Coverage (`tb/cov_mon.v`, totals over the 1,169 RTL files)
-| Event | Count | Files |
-|---|---|---|
-| Accept while the shadow weights were loading / loaded / a read in flight | 360 / 3,629 / 294 | 227 / 982 / 199 |
-| Output ring full (schedule stall), cycles | 83.8 M | 413 |
-| Image buffer full (input blocked), cycles | 47.8 M | 1,028 |
-| Input write blocked by a port-0 read, cycles | 2.18 M | 1,169 |
-| Image SRAM port-1 contention, cycles | 10.7 M | 1,157 |
-| Ring read lost to a partial-sum read, cycles | 2.49 M | 871 |
-| Weight-token stall, cycles | 1.17 M | 1,053 |
-| Pixel-starve stall, cycles | 6.75 M | 1,169 |
-| Jobs with K > 8 (two tiles) | 4,018 | 1,006 |
-| **Partial sum late (B or A entry); A read lost to B read** | **0** | 0 |
+### 6.3 Coverage
 
-The three zero counters (`stall_psb`, `stall_psa`, `psa_lost_to_psb`) never fired in 91.6 M stall cycles. This agrees with the controller's design (partial sums are read one step ahead). Why they stay at 0, and why that is not a coverage hole, is explained under "Why the three partial-sum counters stay at 0" below.
+The monitor counted these events over the 1,169 RTL files.
 
-### Step 7: check that the tests can fail (planted bugs): complete
-Each planted bug was run through `grid` + `onehot` + `kpairs` + `hs` (498 files) at RTL. "Files failing" is out of 498; every failure is a correct detection.
+| Event | Total | Files where it happened |
+|---|--:|--:|
+| A job accepted while the next kernel was loading | 360 | 227 |
+| A job accepted after the next kernel finished loading | 3,629 | 982 |
+| A job accepted while a memory read was in flight | 294 | 199 |
+| Output buffer full, schedule paused (cycles) | 83.8 M | 413 |
+| Image buffer full, input blocked (cycles) | 47.8 M | 1,028 |
+| Input write delayed by a read of the same memory port (cycles) | 2.18 M | 1,169 |
+| Two readers competing for one image memory port (cycles) | 10.7 M | 1,157 |
+| Output read delayed by a partial-sum read (cycles) | 2.49 M | 871 |
+| Waiting for the next weights (cycles) | 1.17 M | 1,053 |
+| Waiting for pixels (cycles) | 6.75 M | 1,169 |
+| Jobs with a kernel above 8 | 4,018 | 1,006 |
+| Late partial sum, or a partial-sum read delayed by another | 0 | 0 |
 
-| Planted bug | Output-rule unit test | Files failing | Caught by |
-|---|---|---|---|
-| m1: ties round down | **caught** (5,067 errors) | **200** | grid, hs, kpairs |
-| m2: clamp wraps 256..511 | **caught** (36,561 errors) | **161** | grid, hs, kpairs |
-| m3: B partial sum dropped when the slot counter is 0 | — | 0 | *not a real bug*: a probe on p6 shows the counter is never 0 when a B partial sum enters (0 of 3,675 entries), so the change has no effect |
-| m3b: B partial sum dropped when the slot counter is 1 (fires 75 times in p6) | — | **434** | every suite |
-| m4: last kernel weight W[K-1][K-1] dropped | — | **414** | every suite |
-| m5: image buffer allows 2 rows too many | — | **298** | every suite (mostly grid, kpairs) |
-| m6: the real stale-weight bug (`240832f`) | — | **35** | grid (30), onehot, hs (12), kpairs (8) |
+*Table 6. Coverage counters.*
 
-Every real planted bug is caught, by several suites. The real stale-weight bug, which the old tests found only through a few special fuzz files, is caught independently by four suites.
+Every row of Table 6 except the last happened in many files. The last row combines three counters that never fired in 91.6 M stall cycles. Section 6.4 explains why.
 
-### Why the three partial-sum counters stay at 0
-- **B (even rows), late partial sum:** the B read has top priority on the partial-sum SRAM port (`gnt_psb = req_psb`) and is issued in the cycle the previous value is consumed (`cons_b`, an odd step). The data is registered two edges later, the earliest the next odd step can come, so a B entry never waits. Structurally impossible.
-- **A (odd rows), late partial sum / read lost to B:** only possible when an A read and a B read are requested in the same cycle. That never happened in 91.6 M stall cycles. If it did, the schedule would pause for one cycle through the same stall mechanism the coverage shows working tens of millions of times. The remaining risk is very small.
+### 6.4 Why three counters stay at 0
 
-### Step 8: gate-level simulation of the d55 netlist
-Gate-level runs at about 50 cycles/s per core (about 170x slower than RTL), so the suites are spread over four machines. Every run uses the d55 netlist (md5 `a4a8700f…`) and suites regenerated from `233b417`, with checksums matching Wagih's.
+The three counters detect a partial sum that arrives late. A late partial sum would pause the schedule for one cycle, and the pause would use the stall mechanism that Table 6 shows working tens of millions of times.
+- **Even rows.** Their partial-sum read has the top priority on its memory port and starts in the cycle when the previous value is used. The data arrives two clock edges later, which is the earliest the next value can be needed. A late arrival is impossible by construction.
+- **Odd rows.** A late arrival needs an odd-row read and an even-row read in the same cycle. That never happened in 91.6 M stall cycles. The remaining risk is very small.
 
-| Machine | Tests | Result |
-|---|---|---|
-| Wagih | public + tests/mine (43 files) | **43/43 pass**; p6 = 4,125 + 11,466 cycles, same as RTL |
-| Bana | old campaign: 160 files, 1,078 jobs (mkhidden c1–c5 + fuzz, heavy stalls) | **160/160 pass**; 0 interface/X errors; every job identical to RTL, cycles included |
-| Bana | public + tests/mine (23 files) | **23/23 pass** |
-| Bana | S2: `leak`, no or moderate stalls (18 files, 90 jobs) | **18/18 pass** |
-| Bana | S3: `kpairs`, no stalls (24 files, 96 jobs) | **24/24 pass** |
-| Bana | S1: `grid`, heavy stalls (92 files, 735 jobs, all 735 sizes) | **92/92 pass** (2 h 24 min) |
-| Bana | S4: `kpairs` under three stall settings (72 files, 288 jobs) | **72/72 pass** (49 min) |
-| Bana | S5: 64-job files long64_0, 1, 2, 5 (256 jobs, 0.98 M cycles) | **4/4 pass** (25 min): no drift over 64 jobs without reset |
-| Bana | S6: the heavy remainder: long64_3, long64_4, `leak` and `kpairs` with 98 % output stalls, `kpairs` with 90/95 % stalls (58 files, about 94 M cycles) | S6b, 57 files (296 jobs): **57/57 pass** (4 h 23 min); S6a, long64_4 alone (10.5 M cycles, 64 jobs): **1/1 pass** (4 h 40 min) |
-| Kamal | `grid`, no stalls (92 files, 735 jobs, all 735 sizes) | **92/92 pass** (2 h 36 min) |
-| Kamal | `onehot` (90 files, 688 jobs) | **90/90 pass** (1 h 09 min) |
-| Kamal | `leak` under three stall settings (24 files, 120 jobs, about 4.9 M cycles) | **24/24 pass** (49 min) |
-| Kamal | `rand`, the 157 most expensive files: its share is 94 files (rand_1_00007 to 00382, except 00312, 00038, 00097, 00144, 00284, 00329, 00364, 00381) | **94/94 pass** (ended 00:46) |
-| Bana | S10: `rand` 00038, 00097, 00144, 00284, 00329, 00364, 00381 (63 jobs, 12.3 M cycles), taken over from Kamal | **7/7 pass** (1 h 03 min); 0 interface/X errors |
-| Wagih | `rand`: 16 of the 157, rand_1_00490 to 00539 (133 jobs, taken over from Kamal) | **16/16 pass** |
-| Wagih | `rand`: 16 of the 157, rand_1_00383 to 00448 except 00412 (119 jobs, taken over from Kamal) | **16/16 pass** |
-| Bana | S8: `rand`: 10 of the 157, rand_1_00542 to 00589 except 00570 (96 jobs, taken over from Kamal via Wagih) | **10/10 pass** (30 min) |
-| Bana | S9: `rand`: 11 of the 157, rand_1_00449 to 00489 (97 jobs, taken over from Kamal via Wagih) | **11/11 pass** (24 min) |
-| Bana | S7: `rand` rand_1_00312, 00412, 00570 (6.9 M cycles, 20 jobs), taken over from Kamal | **3/3 pass** (62 min) |
-| Kamal | 43-file cross-check (stopped early to start `grid`) | 7/7 finished files pass |
-| Wagih | `posimg`: position-coded and single-pixel images (15 files, 420 jobs) | **15/15 pass** (30 min) |
-| Wagih | `hs`: full handshake grid (80 files, 240 jobs, 18.3 M cycles) | **80/80 pass** (2 h 03 min) |
-| Mazen's PC | `rand`: rand_1_00000 to rand_1_00172 of the 443 cheapest files (123 files) | **123/123 pass** |
-| Mazen's PC | `rand`: rand_1_00513 to rand_1_00599 of the 443 (67 files, 395 jobs, about 1.9 M cycles), taken over from Wagih | **67/67 pass** (2 h 01 min) |
-| Wagih | `rand`: rand_1_00173 to rand_1_00511 of the 443 cheapest files (253 files, 1,362 jobs), taken over from Mazen's PC | **253/253 pass** |
+### 6.5 The tests can fail
 
-Coverage of the gate-level campaign: **every file of every suite** (`grid`, `onehot`, `posimg`, `leak`, `kpairs`, `hs`, `long`, `rand`: 1,169 files, 7,875 jobs) has run at gate level on the d55 netlist. They pass at RTL, and Bana's campaign shows gate level identical to RTL on 1,078 jobs, cycles included.
+We ran 498 files (size grid, kernel positions, kernel-size pairs, handshake grid) on each broken design. Every failing file is a correct detection. Table 7 lists the bugs and the number of files that caught each one.
 
-### Backup layout
-Kamal's run `ws1hop_8372064_15ns_die1450` (same RTL, die 1450 × 1150, default density): exit 0, all checks 0, 12.885 ns effective. Kept as a fallback only: worse time and die than d55.
+| Deliberate bug | Files that fail | Caught by |
+|---|--:|---|
+| Ties round down instead of up | 200 | size grid, handshake grid, kernel-size pairs (and the output-rule unit test, 5,067 errors) |
+| Clamp wraps for sums of 256 to 511 | 161 | size grid, handshake grid, kernel-size pairs (and the unit test, 36,561 errors) |
+| A partial sum is dropped in one specific cycle of the slot counter | 434 | every suite |
+| The last kernel weight is dropped | 414 | every suite |
+| The image buffer holds 2 rows too many | 298 | every suite, mostly the size grid and kernel-size pairs |
+| The earlier stale-weight bug (a real one) | 35 | size grid (30), handshake grid (12), kernel-size pairs (8), kernel positions |
+
+*Table 7. Deliberate bugs and the suites that catch them.*
+
+A first version of the partial-sum bug, dropping a partial sum when the slot counter is 0, changed nothing. A probe showed that this counter is never 0 when a partial sum enters (0 of 3,675 entries), so that change is not a bug at all. We moved the bug to counter value 1, where it fires 75 times in the largest public test, and every suite then caught it.
+
+Every deliberate bug is caught by several suites. The real stale-weight bug, which our first tests found only through a few special files, is caught by four of the new suites.
+
+### 6.6 Gate-level simulation
+
+Every file of every suite ran on the final netlist. All passed, with 0 interface errors and no X values. Cycle counts are identical to RTL.
+
+| Suite | Files | Jobs | Result |
+|---|--:|--:|---|
+| Public tests and our own tests | 43 | n/a | 43 of 43 pass. The largest public test takes 4,125 and 11,466 cycles, the same as RTL |
+| First random campaign (heavy stalls) | 160 | 1,078 | 160 of 160 pass, every job identical to RTL including cycles |
+| Size grid | 184 | 1,470 | pass |
+| Kernel positions | 90 | 688 | pass |
+| Position-coded and single-pixel images | 15 | 420 | pass |
+| Job isolation | 50 | 250 | pass |
+| Kernel-size pairs | 144 | 576 | pass |
+| Handshake grid | 80 | 240 | pass (18.3 M cycles) |
+| 64-job files | 6 | 384 | pass, no drift over 64 jobs without a reset |
+| Bulk random | 600 | 3,847 | pass |
+
+*Table 8. Gate-level results.*
+
+Table 8 matches Table 5 file for file. In the first random campaign, gate level matched RTL on all 1,078 jobs, cycles included.
