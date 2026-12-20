@@ -14,7 +14,7 @@ The reference workload is two jobs: N=64 with K=3, and N=64 with K=16. All figur
 
 ## Design guide
 
-The table follows the order of the document. Sections 1 to 9 describe the architecture, sections 10 to 15 give the numbers behind it, and sections 16 and 17 cover verification and the team.
+The table follows the order of the document. Sections 1 to 9 describe the architecture, sections 10 to 15 give the numbers behind it, sections 16 and 17 cover verification and the team, and section 18 describes the overlapped-jobs bonus.
 
 | # | Section | What you find there | Link |
 |:-:|---|---|:-:|
@@ -35,6 +35,7 @@ The table follows the order of the document. Sections 1 to 9 describe the archit
 | 15 | PPA | Time, area, power and energy of the submitted run | [§15](#15-ppa-of-the-submitted-run) |
 | 16 | Verification | What was simulated and what it found | [§16](#16-verification) |
 | 17 | Team | Who did what | [§17](#17-team) |
+| 18 | Bonus: overlapped jobs | Level B, its files, and its area, power and batch cycles beside the base | [§18](#18-bonus-overlapped-jobs-level-b) |
 | A | Appendix | Commands to reproduce the results | [Appendix](#appendix-reproducing-the-results) |
 
 ### Terms
@@ -798,7 +799,8 @@ The flow is LibreLane 3.0.14 with the sky130A PDK (revision `8afc8346a57fe1ab793
 |---|--:|
 | Worst setup slack | +2.397 ns |
 | Worst hold slack | +0.236 ns |
-| Clock latency | 1.751 to 2.703 ns, skew 0.952 ns |
+| Clock latency | 1.751 to 2.703 ns (a spread of 0.952 ns) |
+| Worst clock skew on a setup path | 1.149 ns |
 
 The critical setup path starts at the controller's latched kernel size (`lat_k`, which the netlist names `cfg_k` of stream A0 because it feeds that port), runs through 29 cells (17 gates and 12 buffers) of the input-accept logic, and ends at the `in_ready` output. The data arrives at 9.353 ns. The required time is 15.000 - 0.250 (uncertainty) - 3.000 (output delay) = 11.750 ns. It is a control path to an output port. It is not the multiply-add inside the PE.
 
@@ -983,8 +985,8 @@ iverilog -g2005 -o sim.vvp -s tb_conv_accel tb/tb_conv_accel.v -f rtl/files.f \
     "$PDK_ROOT/sky130A/libs.ref/sky130_sram_macros/verilog/sky130_sram_1kbyte_1rw1r_32x256_8.v"
 
 # Run one test and compare with the expected output
-vvp -n sim.vvp +test=tests/public/p1 +out=p1.out
-python3 scripts/check.py tests/public/p1
+vvp -n sim.vvp +test=tests/public/p1        # writes tests/public/p1.out
+python3 scripts/check.py tests/public/p1    # compares p1.out with p1.exp
 
 # Run a whole folder of tests, in RTL or on a gate-level netlist, in parallel
 scripts/runverif.sh <test_dir> <result_dir> [rtl | gls <netlist.v>] [-j N]
