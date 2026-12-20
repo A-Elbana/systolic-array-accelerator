@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 600" width="1140" height="600" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>How one pixel stream turns a schedule position into a pixel</title>
+<defs><marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#37474f"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker></defs>
+<rect width="1140" height="600" fill="#ffffff"/>
+<text x="30" y="30" font-size="14" font-weight="bold" fill="#78909c" letter-spacing="1">STEP 1: DECIDE AND ASK</text>
+<text x="30" y="272" font-size="14" font-weight="bold" fill="#78909c" letter-spacing="1">STEP 2: STORE AND DELIVER</text>
+<rect x="30" y="48" width="240" height="124" rx="10" fill="#e3f2fd" stroke="#1565c0" stroke-width="2.2"/>
+<text x="44" y="76" font-size="16" font-weight="bold" fill="#263238">Schedule position</text>
+<text x="44" y="102" font-size="13.5" fill="#37474f">Which pair, tile and slot</text>
+<text x="44" y="121" font-size="13.5" fill="#37474f">this pass is on.</text>
+<circle cx="250" cy="70" r="12" fill="#1565c0"/><text x="250" y="75" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">1</text>
+<rect x="310" y="48" width="240" height="124" rx="10" fill="#e8f5e9" stroke="#2e7d32" stroke-width="2.2"/>
+<text x="324" y="76" font-size="16" font-weight="bold" fill="#263238">What is needed?</text>
+<text x="324" y="102" font-size="13.5" fill="#37474f">The pixel for this slot, or</text>
+<text x="324" y="121" font-size="13.5" fill="#37474f">zero if it lies outside the</text>
+<text x="324" y="140" font-size="13.5" fill="#37474f">image or the kernel. Also</text>
+<text x="324" y="159" font-size="13.5" fill="#37474f">the next word to fetch.</text>
+<circle cx="530" cy="70" r="12" fill="#2e7d32"/><text x="530" y="75" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">2</text>
+<rect x="590" y="48" width="240" height="124" rx="10" fill="#fff8e1" stroke="#f9a825" stroke-width="2.2"/>
+<text x="604" y="76" font-size="16" font-weight="bold" fill="#263238">Ask for the word</text>
+<text x="604" y="102" font-size="13.5" fill="#37474f">As soon as the next-word</text>
+<text x="604" y="121" font-size="13.5" fill="#37474f">buffer is free, request the</text>
+<text x="604" y="140" font-size="13.5" fill="#37474f">word that holds the coming</text>
+<text x="604" y="159" font-size="13.5" fill="#37474f">pixels.</text>
+<circle cx="810" cy="70" r="12" fill="#f9a825"/><text x="810" y="75" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">3</text>
+<rect x="870" y="48" width="240" height="124" rx="10" fill="#eceff1" stroke="#546e7a" stroke-width="2.2"/>
+<text x="884" y="76" font-size="16" font-weight="bold" fill="#263238">Image memory</text>
+<text x="884" y="102" font-size="13.5" fill="#37474f">Returns one word, which</text>
+<text x="884" y="121" font-size="13.5" fill="#37474f">is 4 pixels, one cycle</text>
+<text x="884" y="140" font-size="13.5" fill="#37474f">after the request.</text>
+<polyline points="270,110 310,110" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<polyline points="550,110 590,110" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<polyline points="830,110 870,110" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<rect x="870" y="290" width="240" height="124" rx="10" fill="#ede7f6" stroke="#4527a0" stroke-width="2.2"/>
+<text x="884" y="318" font-size="16" font-weight="bold" fill="#263238">Next-word buffer</text>
+<text x="884" y="344" font-size="13.5" fill="#37474f">Holds the word that just</text>
+<text x="884" y="363" font-size="13.5" fill="#37474f">arrived: 4 pixels.</text>
+<circle cx="1090" cy="312" r="12" fill="#4527a0"/><text x="1090" y="317" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">4</text>
+<rect x="590" y="290" width="240" height="124" rx="10" fill="#ede7f6" stroke="#4527a0" stroke-width="2.2"/>
+<text x="604" y="318" font-size="16" font-weight="bold" fill="#263238">Current-word buffer</text>
+<text x="604" y="344" font-size="13.5" fill="#37474f">Takes the last 3 pixels of</text>
+<text x="604" y="363" font-size="13.5" fill="#37474f">the word when it is needed</text>
+<text x="604" y="382" font-size="13.5" fill="#37474f">and keeps them for use.</text>
+<circle cx="810" cy="312" r="12" fill="#4527a0"/><text x="810" y="317" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">5</text>
+<rect x="310" y="290" width="240" height="124" rx="10" fill="#e0f2f1" stroke="#00695c" stroke-width="2.2"/>
+<text x="324" y="318" font-size="16" font-weight="bold" fill="#263238">Pick the pixel</text>
+<text x="324" y="344" font-size="13.5" fill="#37474f">Pixel 1 of a word comes from</text>
+<text x="324" y="363" font-size="13.5" fill="#37474f">the next-word buffer, pixels</text>
+<text x="324" y="382" font-size="13.5" fill="#37474f">2 to 4 from the current-word</text>
+<text x="324" y="401" font-size="13.5" fill="#37474f">buffer. If none is needed: 0.</text>
+<circle cx="530" cy="312" r="12" fill="#00695c"/><text x="530" y="317" font-size="13" font-weight="bold" text-anchor="middle" fill="#fff">6</text>
+<rect x="30" y="290" width="240" height="124" rx="10" fill="#eceff1" stroke="#546e7a" stroke-width="2.2"/>
+<text x="44" y="318" font-size="16" font-weight="bold" fill="#263238">Pixel for the array</text>
+<text x="44" y="344" font-size="13.5" fill="#37474f">One pixel every 2 cycles,</text>
+<text x="44" y="363" font-size="13.5" fill="#37474f">for one row of the array.</text>
+<polyline points="990,172 990,290" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<text x="998" y="230" font-size="12.5" text-anchor="start" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round">the word arrives</text>
+<text x="998" y="230" font-size="12.5" text-anchor="start" fill="#37474f">the word arrives</text>
+<polyline points="870,352 830,352" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<polyline points="590,352 550,352" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<polyline points="930,414 930,452 430,452 430,416" fill="none" stroke="#37474f" stroke-width="2.4" marker-end="url(#d)"/>
+<text x="700" y="445" font-size="12.5" text-anchor="middle" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round">first pixel of the word</text>
+<text x="700" y="445" font-size="12.5" text-anchor="middle" fill="#37474f">first pixel of the word</text>
+<polyline points="310,352 270,352" fill="none" stroke="#37474f" stroke-width="3" marker-end="url(#d)"/>
+<rect x="870" y="490" width="240" height="86" rx="10" fill="#ffebee" stroke="#c62828" stroke-width="2.2"/>
+<text x="884" y="518" font-size="16" font-weight="bold" fill="#263238">Stall request</text>
+<text x="884" y="544" font-size="13.5" fill="#37474f">Word not here in time: tell</text>
+<text x="884" y="563" font-size="13.5" fill="#37474f">the controller to hold all.</text>
+<polyline points="1060,414 1060,490" fill="none" stroke="#c62828" stroke-width="2.4" stroke-dasharray="7 5" marker-end="url(#b)"/>
+<text x="1052" y="444" font-size="12.5" text-anchor="end" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round">word is late</text>
+<text x="1052" y="444" font-size="12.5" text-anchor="end" fill="#b71c1c">word is late</text>
+<text x="30" y="548" font-size="13" fill="#546e7a">Nine of these streams run in parallel, one per array feed. Each uses 58 flip-flops</text>
+<text x="30" y="567" font-size="13" fill="#546e7a">(32 for the next word, 24 for the current word, 2 flags).</text>
+</svg>

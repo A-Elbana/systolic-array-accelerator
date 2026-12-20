@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 790" width="1260" height="790" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>Trackers, pixel streams and feed registers of the 8 array rows</title>
+<defs><marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#37474f"/></marker><marker id="bl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1565c0"/></marker><marker id="or" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e65100"/></marker></defs>
+<rect width="1260" height="790" fill="#ffffff"/>
+<text x="20" y="28" font-size="13" font-weight="bold" fill="#78909c" letter-spacing="1">TRACKERS</text>
+<text x="20" y="46" font-size="12" fill="#78909c">where each stream is in the schedule</text>
+<text x="330" y="28" font-size="13" font-weight="bold" fill="#78909c" letter-spacing="1">PIXEL STREAMS</text>
+<text x="330" y="46" font-size="12" fill="#78909c">one pixel per slot</text>
+<text x="720" y="28" font-size="13" font-weight="bold" fill="#78909c" letter-spacing="1">FEED REG.</text>
+<text x="720" y="46" font-size="12" fill="#78909c">what enters the row</text>
+<text x="890" y="28" font-size="13" font-weight="bold" fill="#78909c" letter-spacing="1">ARRAY ROWS</text>
+<text x="890" y="46" font-size="12" fill="#78909c">which pixels each row uses</text>
+<rect x="20" y="66" width="240" height="52" rx="8" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="30" y="85" font-size="13.5" font-weight="bold" fill="#263238">Tracker B0</text>
+<text x="30" y="101" font-size="11.5" fill="#37474f">advances on odd steps</text>
+<text x="30" y="116" font-size="11.5" fill="#37474f">starts at once</text>
+<rect x="330" y="66" width="300" height="52" rx="8" fill="#e3f2fd" stroke="#1565c0" stroke-width="2"/>
+<text x="340" y="85" font-size="13.5" font-weight="bold" fill="#263238">Stream B0</text>
+<text x="340" y="101" font-size="11.5" fill="#37474f">image row 2p, kernel row 0</text>
+<text x="340" y="116" font-size="11.5" fill="#37474f">takes a slot on odd steps. SRAM port 0</text>
+<polyline points="260,92.0 330,92.0" fill="none" stroke="#1565c0" stroke-width="2" marker-end="url(#bl)"/>
+<rect x="20" y="130" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="149" font-size="13.5" font-weight="bold" fill="#263238">Tracker A0</text>
+<text x="30" y="165" font-size="11.5" fill="#37474f">even steps, after 4 B0 slots</text>
+<text x="30" y="180" font-size="11.5" fill="#37474f">also names next B sum, token</text>
+<rect x="330" y="130" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="149" font-size="13.5" font-weight="bold" fill="#263238">Stream A0</text>
+<text x="340" y="165" font-size="11.5" fill="#37474f">image row 2p + 1, kernel row 0</text>
+<text x="340" y="180" font-size="11.5" fill="#37474f">starts 7 steps after B0. SRAM port 0</text>
+<polyline points="260,156.0 330,156.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="194" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="213" font-size="13.5" font-weight="bold" fill="#263238">Tracker A1</text>
+<text x="30" y="229" font-size="11.5" fill="#37474f">even steps, after 8 B0 slots</text>
+<text x="30" y="244" font-size="11.5" fill="#37474f">also names the next A sum</text>
+<rect x="330" y="194" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="213" font-size="13.5" font-weight="bold" fill="#263238">Stream A1</text>
+<text x="340" y="229" font-size="11.5" fill="#37474f">image row 2p + 2, kernel row 1</text>
+<text x="340" y="244" font-size="11.5" fill="#37474f">starts 15 steps after B0. SRAM port 1</text>
+<polyline points="260,220.0 330,220.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="258" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="277" font-size="13.5" font-weight="bold" fill="#263238">Tracker A2</text>
+<text x="30" y="293" font-size="11.5" fill="#37474f">advances on even steps</text>
+<text x="30" y="308" font-size="11.5" fill="#37474f">after 12 B0 slots</text>
+<rect x="330" y="258" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="277" font-size="13.5" font-weight="bold" fill="#263238">Stream A2</text>
+<text x="340" y="293" font-size="11.5" fill="#37474f">image row 2p + 3, kernel row 2</text>
+<text x="340" y="308" font-size="11.5" fill="#37474f">starts 23 steps after B0. SRAM port 1</text>
+<polyline points="260,284.0 330,284.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="322" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="341" font-size="13.5" font-weight="bold" fill="#263238">Tracker A3</text>
+<text x="30" y="357" font-size="11.5" fill="#37474f">advances on even steps</text>
+<text x="30" y="372" font-size="11.5" fill="#37474f">after 16 B0 slots</text>
+<rect x="330" y="322" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="341" font-size="13.5" font-weight="bold" fill="#263238">Stream A3</text>
+<text x="340" y="357" font-size="11.5" fill="#37474f">image row 2p + 4, kernel row 3</text>
+<text x="340" y="372" font-size="11.5" fill="#37474f">starts 31 steps after B0. SRAM port 1</text>
+<polyline points="260,348.0 330,348.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="386" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="405" font-size="13.5" font-weight="bold" fill="#263238">Tracker A4</text>
+<text x="30" y="421" font-size="11.5" fill="#37474f">advances on even steps</text>
+<text x="30" y="436" font-size="11.5" fill="#37474f">after 20 B0 slots</text>
+<rect x="330" y="386" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="405" font-size="13.5" font-weight="bold" fill="#263238">Stream A4</text>
+<text x="340" y="421" font-size="11.5" fill="#37474f">image row 2p + 5, kernel row 4</text>
+<text x="340" y="436" font-size="11.5" fill="#37474f">starts 39 steps after B0. SRAM port 1</text>
+<polyline points="260,412.0 330,412.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="450" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="469" font-size="13.5" font-weight="bold" fill="#263238">Tracker A5</text>
+<text x="30" y="485" font-size="11.5" fill="#37474f">advances on even steps</text>
+<text x="30" y="500" font-size="11.5" fill="#37474f">after 24 B0 slots</text>
+<rect x="330" y="450" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="469" font-size="13.5" font-weight="bold" fill="#263238">Stream A5</text>
+<text x="340" y="485" font-size="11.5" fill="#37474f">image row 2p + 6, kernel row 5</text>
+<text x="340" y="500" font-size="11.5" fill="#37474f">starts 47 steps after B0. SRAM port 1</text>
+<polyline points="260,476.0 330,476.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="514" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="533" font-size="13.5" font-weight="bold" fill="#263238">Tracker A6</text>
+<text x="30" y="549" font-size="11.5" fill="#37474f">advances on even steps</text>
+<text x="30" y="564" font-size="11.5" fill="#37474f">after 28 B0 slots</text>
+<rect x="330" y="514" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="533" font-size="13.5" font-weight="bold" fill="#263238">Stream A6</text>
+<text x="340" y="549" font-size="11.5" fill="#37474f">image row 2p + 7, kernel row 6</text>
+<text x="340" y="564" font-size="11.5" fill="#37474f">starts 55 steps after B0. SRAM port 1</text>
+<polyline points="260,540.0 330,540.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<rect x="20" y="578" width="240" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="30" y="597" font-size="13.5" font-weight="bold" fill="#263238">Tracker A7</text>
+<text x="30" y="613" font-size="11.5" fill="#37474f">even steps, after 32 B0 slots</text>
+<text x="30" y="628" font-size="11.5" fill="#37474f">also limits the image ring</text>
+<rect x="330" y="578" width="300" height="52" rx="8" fill="#fff1e0" stroke="#e65100" stroke-width="2"/>
+<text x="340" y="597" font-size="13.5" font-weight="bold" fill="#263238">Stream A7</text>
+<text x="340" y="613" font-size="11.5" fill="#37474f">image row 2p + 8, kernel row 7</text>
+<text x="340" y="628" font-size="11.5" fill="#37474f">starts 63 steps after B0. SRAM port 0</text>
+<polyline points="260,604.0 330,604.0" fill="none" stroke="#e65100" stroke-width="2" marker-end="url(#or)"/>
+<text x="295.0" y="86.0" font-size="10.5" text-anchor="middle" fill="#37474f">p, kt, n</text>
+<rect x="720" y="136" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="161.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[0]</text>
+<polyline points="630,162.0 720,162.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="130" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="149" font-size="13.5" font-weight="bold" fill="#263238">Array row 0  (kernel row 0)</text>
+<text x="900" y="165" font-size="11.5" fill="#1565c0">B: image row 2p</text>
+<text x="1065" y="165" font-size="11.5" fill="#e65100">A: image row 2p + 1</text>
+<polyline points="810,156.0 890,156.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="200" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="225.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[1]</text>
+<polyline points="630,220.0 720,220.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="194" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="213" font-size="13.5" font-weight="bold" fill="#263238">Array row 1  (kernel row 1)</text>
+<text x="900" y="229" font-size="11.5" fill="#1565c0">B: image row 2p + 1</text>
+<text x="1065" y="229" font-size="11.5" fill="#e65100">A: image row 2p + 2</text>
+<polyline points="810,220.0 890,220.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="264" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="289.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[2]</text>
+<polyline points="630,284.0 720,284.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="258" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="277" font-size="13.5" font-weight="bold" fill="#263238">Array row 2  (kernel row 2)</text>
+<text x="900" y="293" font-size="11.5" fill="#1565c0">B: image row 2p + 2</text>
+<text x="1065" y="293" font-size="11.5" fill="#e65100">A: image row 2p + 3</text>
+<polyline points="810,284.0 890,284.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="328" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="353.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[3]</text>
+<polyline points="630,348.0 720,348.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="322" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="341" font-size="13.5" font-weight="bold" fill="#263238">Array row 3  (kernel row 3)</text>
+<text x="900" y="357" font-size="11.5" fill="#1565c0">B: image row 2p + 3</text>
+<text x="1065" y="357" font-size="11.5" fill="#e65100">A: image row 2p + 4</text>
+<polyline points="810,348.0 890,348.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="392" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="417.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[4]</text>
+<polyline points="630,412.0 720,412.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="386" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="405" font-size="13.5" font-weight="bold" fill="#263238">Array row 4  (kernel row 4)</text>
+<text x="900" y="421" font-size="11.5" fill="#1565c0">B: image row 2p + 4</text>
+<text x="1065" y="421" font-size="11.5" fill="#e65100">A: image row 2p + 5</text>
+<polyline points="810,412.0 890,412.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="456" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="481.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[5]</text>
+<polyline points="630,476.0 720,476.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="450" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="469" font-size="13.5" font-weight="bold" fill="#263238">Array row 5  (kernel row 5)</text>
+<text x="900" y="485" font-size="11.5" fill="#1565c0">B: image row 2p + 5</text>
+<text x="1065" y="485" font-size="11.5" fill="#e65100">A: image row 2p + 6</text>
+<polyline points="810,476.0 890,476.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="520" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="545.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[6]</text>
+<polyline points="630,540.0 720,540.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="514" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="533" font-size="13.5" font-weight="bold" fill="#263238">Array row 6  (kernel row 6)</text>
+<text x="900" y="549" font-size="11.5" fill="#1565c0">B: image row 2p + 6</text>
+<text x="1065" y="549" font-size="11.5" fill="#e65100">A: image row 2p + 7</text>
+<polyline points="810,540.0 890,540.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<rect x="720" y="584" width="90" height="40" rx="6" fill="#ffffff" stroke="#37474f" stroke-width="2"/>
+<text x="765.0" y="609.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#263238">feed[7]</text>
+<polyline points="630,604.0 720,604.0" fill="none" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/>
+<rect x="890" y="578" width="350" height="52" rx="8" fill="#fafafa" stroke="#90a4ae" stroke-width="2"/>
+<text x="900" y="597" font-size="13.5" font-weight="bold" fill="#263238">Array row 7  (kernel row 7)</text>
+<text x="900" y="613" font-size="11.5" fill="#1565c0">B: image row 2p + 7</text>
+<text x="1065" y="613" font-size="11.5" fill="#e65100">A: image row 2p + 8</text>
+<polyline points="810,604.0 890,604.0" fill="none" stroke="#37474f" stroke-width="2" marker-end="url(#d)"/>
+<polyline points="630,92.0 690,92.0 690,150.0 720,150.0" fill="none" stroke="#1565c0" stroke-width="2.4" marker-end="url(#bl)"/>
+<polyline points="765.0,176 765.0,200" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<polyline points="765.0,240 765.0,264" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<polyline points="765.0,304 765.0,328" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<polyline points="765.0,368 765.0,392" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<polyline points="765.0,432 765.0,456" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<polyline points="765.0,496 765.0,520" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<polyline points="765.0,560 765.0,584" fill="none" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/>
+<text x="773.0" y="252" font-size="10.5" fill="#1565c0" style="display:none"></text>
+<rect x="20" y="642" width="115" height="52" rx="8" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<text x="30" y="661" font-size="13.5" font-weight="bold" fill="#263238">Tracker A8</text>
+<text x="30" y="677" font-size="11.5" fill="#37474f">same rule</text>
+<rect x="145" y="642" width="115" height="52" rx="8" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<text x="155" y="661" font-size="13.5" font-weight="bold" fill="#263238">Tracker A9</text>
+<text x="155" y="677" font-size="11.5" fill="#37474f">same rule</text>
+<rect x="330" y="642" width="300" height="52" rx="8" fill="#eceff1" stroke="#546e7a" stroke-width="2"/>
+<text x="340" y="661" font-size="13.5" font-weight="bold" fill="#263238">Chain exit labels</text>
+<text x="340" y="677" font-size="11.5" fill="#37474f">they feed no pixels: they name the sum that</text>
+<text x="340" y="692" font-size="11.5" fill="#37474f">leaves the chain (rescale it or store it)</text>
+<polyline points="260,668.0 330,668.0" fill="none" stroke="#546e7a" stroke-width="2" marker-end="url(#d)"/>
+<line x1="20" y1="728" x2="70" y2="728" stroke="#e65100" stroke-width="2.4" marker-end="url(#or)"/><text x="80" y="732" font-size="12" fill="#37474f">problem A pixel, loaded on even steps</text>
+<line x1="330" y1="728" x2="380" y2="728" stroke="#1565c0" stroke-width="2.4" marker-end="url(#bl)"/><text x="390" y="732" font-size="12" fill="#37474f">problem B pixel from stream B0, odd steps</text>
+<line x1="690" y1="728" x2="740" y2="728" stroke="#1565c0" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#bl)"/><text x="750" y="732" font-size="12" fill="#37474f">copy of the row above (problem B of rows 1 to 7), odd steps</text>
+<text x="20" y="758" font-size="12" fill="#546e7a">p is the pair of output rows (2p and 2p+1). In the second tile row of a large kernel (K above 8) both the image row and the kernel row grow by 8.</text>
+</svg>

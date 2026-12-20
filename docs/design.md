@@ -2,7 +2,7 @@
 
 **An 8×8 weight-stationary systolic array that computes 2D convolution on 8-bit images**, taken from RTL to GDS in sky130A.
 
- Every multiply-accumulate of every output pixel happens in the array. The image, the kernel, the partial sums and the output queue live in two SRAM macros (3 KB in total).
+Every multiply-accumulate of every output pixel happens in the array. The image, the kernel, the partial sums and the output pixels that wait to be sent live in two SRAM macros (3 KB in total).
 
 | Clock target | Worst setup slack | Effective period | Reference workload | Area | Power | Energy | SRAM | Flip-flops |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -43,7 +43,7 @@ The table follows the order of the document. Sections 1 to 9 describe the archit
 |---|---|
 | N, K, O | Image size, kernel size, output size. O = N - K + 1 |
 | M, s | Output scale and shift. `out = min(round(acc * M / 2^s), 255)` |
-| Step | A clock cycle in which the schedule advances. A stall freezes every step-based register |
+| Step | A clock cycle in which the schedule advances. A stall freezes every step-based register. Section 3.3 counts cycles from `t = 0`, the cycle in which the first pixel is in the feed register |
 | Slot | One pixel position of a pass. A slot lasts two steps, one for each problem |
 | Problem B and A | The two output rows computed together. B is row `2p` and uses odd steps. A is row `2p+1` and uses even steps |
 | Pair `p` | The two output rows `2p` and `2p+1` |
@@ -138,7 +138,7 @@ Figure 2 has three facts worth knowing before the details. The controller is the
 | `output_stage.v` | Two-stage rescaler `min(round(acc * M / 2^s), 255)` | 66 | [§7](#7-output-stage) |
 | `out_ring.v` | Reorders the interleaved output rows and drives the output stream | 153 | [§8](#8-output-ring) |
 | `mem_subsys.v` | The two SRAM macros | 0 | [§5](#5-memory) |
-| `controller.v` | Job FSM, input aligner, schedule, feed registers, weight loader, port arbiter | 433 | [§6](#6-controller) |
+| `controller.v` | Job FSM, input aligner, schedule, feed registers, weight loader, port arbiter | 434 | [§6](#6-controller) |
 | `conv_accel.v` | Top level. Connects the blocks and holds no logic | 0 | this section |
 
 ---
@@ -149,7 +149,7 @@ The array has 64 identical PEs. Each value moves one PE per clock cycle. The par
 
 ### 3.1 The processing element
 
-A PE holds one weight. Everything else passes through registers to its neighbours.
+A PE holds one active weight and one shadow weight for the next tile. Pixels, sums and the token pass through registers to its neighbours.
 
 ```verilog
 sum_out <= sum_in + pix_in * w_act;   // 8x8 multiply, 24-bit add
@@ -167,7 +167,7 @@ if (tok_in) w_act <= w_sh;            // new weight takes effect
 | `tok_out` | 1 | The weight-switch token |
 | Total | 49 | 64 PEs give 3,136 flip-flops |
 
-The sum is 24 bits wide because the largest possible value is 256 weights × 255 × 255 = 16,646,400, which is below 2²⁴ = 16,777,216. When `stall` is high, the pixel, sum, token and active weight registers hold their values. The shadow register `w_sh` keeps shifting, because it only changes while the array computes.
+The sum is 24 bits wide because the largest possible value is 256 weights × 255 × 255 = 16,646,400, which is below 2²⁴ = 16,777,216. When `stall` is high, the pixel, sum, token and active weight registers hold their values. The shadow register `w_sh` ignores `stall`. It changes only when `sh_shift` is high.
 
 ### 3.2 The array and the snake chain
 
@@ -187,34 +187,115 @@ Figure 3 shows how the 64 PEs are connected.
 
 A sum must meet a different pixel in each PE it visits. This works because the pixels and the sums move toward each other.
 
-Number the feed slots `i = 0, 1, 2, ...`, one pixel per row feed per cycle. A pixel fed in slot `i` into column 0 is at column `c` at time `i + c`. A sum that enters row 0 in slot `s0` is at chain position `u` (column `7 - u`) at time `s0 + u`. They meet when
+The example below uses N = 16 and K = 8, so one 8×8 image tile meets one 8×8 kernel and gives one output pixel. Time `t` counts cycles, with `t = 0` at the cycle in which pixel `X[0][0]` is fed into array row 0. The output pixel `o00` needs the 64 products `W[i][j] * X[i][j]`.
+
+Figure 4 shows the path of the sum of `o00` through the array. The sum enters PE(0,7), collects one product per PE, and leaves at PE(7,7).
 
 ```text
-i + (7 - u) = s0 + u        which gives        i = s0 - 7 + 2u
+             col 0   col 1   col 2   col 3   col 4   col 5   col 6   col 7
+ row 0       [W07]<--[W06]<--[W05]<--[W04]<--[W03]<--[W02]<--[W01]<--[W00]<== o00 enters, t = 7
+               |                                                                image row 0
+               v
+ row 1       [W10]-->[W11]-->[W12]-->[W13]-->[W14]-->[W15]-->[W16]-->[W17]    t = 15 to 22
+                                                                       |        image row 1
+                                                                       v
+ row 2       [W27]<--[W26]<--[W25]<--[W24]<--[W23]<--[W22]<--[W21]<--[W20]    t = 23 to 30
+               |                                                                image row 2
+               v
+  ...                    rows 3 to 6 continue the snake, 8 cycles per row
+
+ row 7       [W70]-->[W71]-->[W72]-->[W73]-->[W74]-->[W75]-->[W76]-->[W77]==> sum_out, t = 71
+                                                                                image row 7
 ```
 
-Consecutive chain positions therefore meet pixels two slots apart. Odd rows give the same result with mirrored geometry. For K = 8 and kernel row 0, a sum that enters in slot `s0` meets the following pixels:
+*Figure 4. Path of one sum. Each box is a PE and holds the weight written in it. An arrow is one register, so one hop takes one cycle.*
 
-| Chain position `u` | Column | Weight | Pixel slot |
-|:-:|:-:|:-:|:-:|
-| 0 | 7 | W[0][0] | s0 - 7 |
-| 1 | 6 | W[0][1] | s0 - 5 |
-| 2 | 5 | W[0][2] | s0 - 3 |
-| 3 to 5 | 4 to 2 | W[0][3] to W[0][5] | s0 - 1, s0 + 1, s0 + 3 |
-| 6 | 1 | W[0][6] | s0 + 5 |
-| 7 | 0 | W[0][7] | s0 + 7 |
+Each array row works on its own image row, because output row 0 uses image rows 0 to 7. The problem-B pixel stream of row `r` starts `8r` steps after the stream of row 0, which is when the sum reaches row `r`. Problem A starts 7 steps later than problem B in every row (explained below).
 
-All eight slots have the same parity, so they carry the same problem. They hold the eight consecutive pixels `X[0][j]` to `X[0][j+7]` of one image row. The next 56 chain positions do the same for kernel rows 1 to 7. The controller delays the pixel stream of each row so that the slots line up (section 4.4).
+#### The meeting rule
 
-Two problems are interleaved because a sum skips every second slot. It advances two slots in the pixel time frame for each PE it passes. The skipped slots carry a second problem:
+Five symbols are enough to describe when a sum and a pixel meet. This section assumes no stall, so one step is one cycle.
+
+| Symbol | Meaning |
+|:-:|---|
+| `t` | Cycle number. `t = 0` is the cycle in which `X[0][0]` is fed |
+| `f` | Feed cycle of a pixel: the cycle in which the feed register of its array row holds it. In that cycle PE(0,0) uses it as its input `pix_in`, and the pixel register `pix_out` of PE(0,0) holds it one cycle later |
+| `e` | Entry cycle of a sum: the cycle in which it enters chain position 0 |
+| `u` | Chain position of a PE, from 0 to 63. In row 0 the column is `c = 7 - u` |
+| slot `n` | Position in a pass. It carries pixel column `8*kc + n`. Slot `n` holds one problem-B pixel, fed at cycle `2n`, and one problem-A pixel, fed at cycle `2n + 7` |
+
+The rule follows from two facts:
+
+1. A pixel fed at cycle `f` is in column `c` at cycle `t = f + c`, because it moves one column per cycle.
+2. A sum that entered at cycle `e` is at chain position `u` at cycle `t = e + u`, because it moves one PE per cycle. In row 0 that is column `c = 7 - u`.
+
+They meet in a PE when they are in the same column in the same cycle:
 
 ```text
-feed slot :  0   1   2   3   4   5   6   7   ...
-problem   :  B   A   B   A   B   A   B   A
-             B = output row 2p, odd steps      A = output row 2p+1, even steps
+f + (7 - u)  =  e + u          so          f  =  e - 7 + 2u
 ```
 
-The sums of problem B and problem A enter the chain on alternate steps, and each only meets pixels of its own problem. In steady state all 64 PEs do one useful multiply-accumulate in every cycle.
+In words: the pixel that meets a sum at chain position `u` was fed at cycle `e - 7 + 2u`. One PE further along the chain, the sum meets the pixel that was fed 2 cycles later. The two move toward each other, so the gap between them closes by two columns per cycle. Odd rows give the same rule with mirrored columns.
+
+**Example for K = 8, array row 0.** The table lists which pixel each sum meets. `o00` enters at `e = 7` and `o01` enters at `e = 9`. Pixel `X[0][j]` of problem B is fed at cycle `2j`.
+
+| `u` | PE | Weight | `o00` meets (fed at `f = 2u`) | `o01` meets (fed at `f = 2u + 2`) |
+|:-:|:-:|:-:|:-:|:-:|
+| 0 | PE(0,7) | W[0][0] | `X[0][0]` | `X[0][1]` |
+| 1 | PE(0,6) | W[0][1] | `X[0][1]` | `X[0][2]` |
+| 2 | PE(0,5) | W[0][2] | `X[0][2]` | `X[0][3]` |
+| 3 | PE(0,4) | W[0][3] | `X[0][3]` | `X[0][4]` |
+| 4 | PE(0,3) | W[0][4] | `X[0][4]` | `X[0][5]` |
+| 5 | PE(0,2) | W[0][5] | `X[0][5]` | `X[0][6]` |
+| 6 | PE(0,1) | W[0][6] | `X[0][6]` | `X[0][7]` |
+| 7 | PE(0,0) | W[0][7] | `X[0][7]` | `X[0][8]` |
+
+The weights stay in place. The later sum `o01` simply meets the pixels one column further to the right, which is the kernel sliding one step. The eight feed cycles of one sum are all even (problem B) or all odd (problem A), so they are eight consecutive pixels of one image row. The next 56 chain positions do the same for kernel rows 1 to 7. The controller delays the pixel stream of each row so that the feed cycles line up (section 4.4).
+
+#### Why two problems are interleaved
+
+Consecutive pixels of one image row are fed 2 cycles apart, so every other feed cycle is unused by that row. The second problem uses those cycles. Problem B takes the even feed cycles and problem A takes the odd ones. Problem A does not start together with problem B, though. Its first pixel is fed **7 cycles after** the first pixel of problem B:
+
+- Problem B: pixel `X0j` is fed at `t = 2j`, and the sum `o0m` enters at `t = 7 + 2m`.
+- Problem A: pixel `X1j` is fed at `t = 7 + 2j`, and the sum `o1m` enters at `t = 14 + 2m`.
+
+The odd feed cycles before `t = 7` carry no pixel, and the even entry cycles before `t = 14` carry no problem-A sum. During those cycles the array row works on problem B alone.
+
+![Feed of array row 0 and sums entering PE(0,7)](images/interleave.svg)
+
+*Figure 5. The feed of array row 0 and the sums entering PE(0,7) for pair `p = 0`. Blue is problem B and orange is problem A. Dashed arrows show the meeting rule for the first PE of each problem. Dashed grey boxes are cycles with no pixel or no sum of that problem.*
+
+**Why problem A starts 7 cycles later.** The pixels of problem A of array row `r` are also the pixels of problem B of array row `r + 1`. Row `r + 1` copies them one step later (`feed[r+1] <= feed[r]` on odd steps in `controller.v`). Problem B itself starts 8 steps later in each array row, because the sum reaches the next row after 8 PEs. So the problem-A stream of row `r` must start one step before problem B of row `r + 1`, which is `8(r + 1) - 1 = 8r + 7` steps after problem B of row 0. For row 0 that is 7 steps. The controller enforces this with the tracker start condition `sig >= 4r + 4`, where `sig` counts the slots that stream B0 has delivered (section 4.3).
+
+Figure 5 reads from left to right as time. The top lane shows the pixel that enters column 0 in each cycle. Blue pixels (image row 0) arrive every second cycle from `t = 0`. Orange pixels (image row 1) fill the gaps from `t = 7` on. The bottom lane shows the sum that enters PE(0,7) in each cycle. The first problem-B sum enters at `t = 7` and the first problem-A sum at `t = 14`. The dashed arrows show the rule for the first PE: `X00`, fed at `t = 0`, meets `o00`, which enters at `t = 7`. `X10`, fed at `t = 7`, meets `o10`, which enters at `t = 14`.
+
+**Check against the RTL.** The table lists what a simulation of the real design shows for N = 16 and K = 8, with every pixel value different and every weight equal to 1, so that each value can be followed. "In column `c` at cycle `t`" means that PE(0,`c`) uses the pixel as its input in cycle `t`. The pixel register of that PE holds it one cycle later.
+
+| Event | Cycle `t` | What the RTL shows |
+|---|:-:|---|
+| `X00` is in `feed[0]` | 0 | `feed[0]` = `X00` |
+| `X00` reaches PE(0,6), 6 hops later | 6 | PE(0,6) uses `X00` as its input |
+| `X00` meets the first sum in PE(0,7) | 7 | `o00` enters with `sum_in` = 0. `X00 * W00` is in the sum register of PE(0,7) in cycle 8 |
+| First problem-A pixel `X10` is in `feed[0]` | 7 | `feed[0]` = `X10` |
+| `X10` is in the pixel register of PE(0,0) **and** in `feed[1]`, the input of array row 1 | 8 | Both hold `X10` in the same cycle. Row 1 uses it as a problem-B pixel (last paragraph of this section), and row 0 keeps using it as a problem-A pixel |
+| `X10` is in the pixel register of PE(1,7), the first PE of row 1 | 9 | Row 1 passes pixels from column 7 towards column 0 |
+| First problem-A sum `o10` enters PE(0,7) and meets `X10` | 14 | The sum register of PE(0,7) holds `X10 * W00` in cycle 15 |
+
+In the cycles before `t = 7`, the odd cycles carry zero in `feed[0]`. The first row therefore takes pixels from both problems in alternation only from `t = 7` on, which is the cycle in which `X10` is loaded. In the register view, one cycle later (`t = 8`), `X10` appears in PE(0,0) and in the feed of row 1 at the same time.
+
+A sum of problem A has an even entry cycle, so by the rule `f = e - 7 + 2u` it only meets odd feed cycles, which carry problem A pixels. Problem B works the same way with odd entry cycles and even feed cycles. The two problems therefore never mix. From `t = 14` on, a pixel is fed and a sum enters in every cycle, and in steady state all 64 PEs do one useful multiply-accumulate in every cycle.
+
+Figure 6 shows array row 0 at three moments: when the first sum enters (`t = 7`), when the first problem-A sum enters (`t = 14`), and one cycle later. Each box is one PE with its weight. The blue and orange chips are the pixel and the sum currently inside it. Blue is problem B (output row 0, image row 0 pixels `X0j`) and orange is problem A (output row 1, image row 1 pixels `X1j`). A green outline marks a PE where a sum and a pixel of the same problem meet, so that PE computes a product in that cycle.
+
+![Array row 0 at t = 7, 14 and 15](images/row0-snapshots.svg)
+
+*Figure 6. Array row 0 at t = 7, 14 and 15. A pixel moves one column to the right per cycle and a sum one column to the left.*
+
+Three things to see in Figure 6:
+
+1. **At `t = 7` only problem B works.** One PE computes a product (`o00 += X00 * W00`). The single orange pixel `X10` has just been fed into column 0, and there is no problem-A sum yet.
+2. **At `t = 14` and `t = 15` both problems work.** Problem B pixels are on one parity of columns and problem A pixels on the other, and they swap parity every cycle. Every sum sits in a PE with a pixel of its own problem (the green PEs). At `t = 14` that is 5 PEs, at `t = 15` it is 5 PEs again. A sum is never in a PE with a pixel of the other problem.
+3. **Each pixel is used by several sums as it passes.** `X06` meets `o01` with `W05` at `t = 14`, and `X07` meets `o01` with `W06` at `t = 15` (it has moved one column and the sum has moved one column towards it). This is the kernel sliding one step to the right, without any weight moving.
 
 Image row `2p + r` serves output row `2p` at kernel row `r` and output row `2p+1` at kernel row `r - 1`. So the problem-B pixels of array row `r` are the problem-A pixels of array row `r - 1` one step later. Only stream B0 and the A streams read the SRAM. The other B feeds are copied between feed registers.
 
@@ -253,17 +334,66 @@ The four tiles of a pair run back to back. The partial-sum store is therefore in
 
 ### 4.2 Pass length
 
-A pass has `L` slots. Slot `n` carries pixel column `8*kc + n`.
+A pass has `L` slots, numbered `n = 0` to `L - 1`. The tracker stores `L - 1` (`lm1`, the index of the last slot) and ends the pass when `n` reaches it. Slot `n` carries pixel column `8*kc + n` (section 3.3 explains what a slot is). The controller computes the pass lengths once, when a job is accepted.
 
-| Case | Pass length `L` |
+| Case | Pass length `L` | Value of `lm1` stored |
+|---|---|---|
+| K up to 8 | `N` | `N - 1` |
+| K above 8, tile column `kc = 0` (tiles 0 and 2) | `max(O + 7, 41)` | `max(O + 6, 40)` |
+| K above 8, tile column `kc = 1` (tiles 1 and 3) | `max(N - 8, O + 4, 41)` | `max(N - 9, O + 3, 40)` |
+
+`O = N - K + 1`. Each term is a separate limit. A pass must be at least as long as every one of its terms. The limits are explained below.
+
+#### Limit 1: `L >= O + 7` (tile column 0 of K above 8)
+
+The output pixel in column `m` needs 8 consecutive pixel columns for each kernel row. In a pass with `kc = 0` it uses slots `m` to `m + 7` (section 3.3). The last output column is `m = O - 1`, which needs slot `O + 6`. The pass therefore needs `O + 7` slots.
+
+For K up to 8 the same reasoning applies with `K` weights per row instead of 8. The last output needs slot `O - 1 + K - 1 = N - 1`, so `L = N`. Weights beyond K are 0 and need no real pixels. A single tile means there is no token and no partial sum, so limits 3 and 4 do not apply.
+
+#### Limit 2: `L >= N - 8` (tile column 1)
+
+In a pass with `kc = 1` the weights are the kernel columns 8 to `K - 1`. That is `K - 8` real weights per row, the others are 0. Pixel column 8 is slot 0. The last real weight (kernel column `K - 1`) of the last output (`m = O - 1`) needs pixel column `O - 1 + K - 1 = N - 1`, which is slot `N - 9`. The pass therefore needs `N - 8` slots. This equals `O + K - 9`, so for K = 16 it equals `O + 7` and for K = 9 it equals `O`.
+
+#### Limit 3: `L >= O + 4` (tile column 1)
+
+When K is between 9 and 12, `N - 8` is smaller than `O + 4`, and the pass would end too early for another reason. Problem A starts 7 cycles after problem B (section 3.3). Measured from the entry of the first problem-B sum of a pass, the sums enter as follows:
+
+| Sum | Entry cycle (pass-relative) |
 |---|---|
-| K up to 8 | `L = N` |
-| K above 8, tile column `kc = 0` | `L0 = max(O + 7, 41)` |
-| K above 8, tile column `kc = 1` | `L1 = max(N - 8, O + 4, 41)` |
+| problem B, output `m` | `2m` |
+| problem A, output `m` | `2m + 7` |
+| first problem-B sum of the next pass | `2L` |
+| weight-switch token of the next pass | `2L - 1` (one step before that sum) |
 
-`O + 7` is the window of an 8-wide tile that must cover O outputs. `N - 8` is the number of pixel columns left for the second tile column (`N - 8 = O + K - 9`). The floor of 41 slots and the `O + 4` term keep the chain and the partial-sum write-back from overlapping. **TODO: confirm the exact reason for the two minimums with the author of the controller.**
+The token travels with the sums and switches the weights of each PE as it passes. Every sum of the current pass must therefore enter the chain before the token, or it would meet the new weights in some PEs. The last problem-A sum (`m = O - 1`) enters at `2(O - 1) + 7 = 2O + 5`. It must enter no later than `2L - 2`, which gives `2L >= 2O + 7`, so `L >= O + 3.5`, rounded up to `O + 4`. Tile column 0 does not need this limit because `O + 7` is already larger.
 
-One slot lasts two cycles. The table compares the schedule with the measured cycle counts.
+#### Limit 4: `L >= 41` (all passes of K above 8)
+
+The tiles of one pair store their partial sums in the kp SRAM and read them back in the next pass (section 4.1). The sum of output `m` enters the chain at cycle `e` in one pass and again at `e + 2L` in the next pass. Between those two moments three things must happen:
+
+| Step | Cycles after entry |
+|---|--:|
+| The sum travels through all 64 PEs and appears at `sum_out` | 64 |
+| Output stage 1 registers it and the controller writes it to the kp SRAM | about 2 |
+| The partial-sum read for the next pass is issued, two cycles before the sum enters again | the read happens at `2L - 2` |
+
+The write must be finished before the read is issued, so `2L - 2 >= 64 + 2 + 1` (64 for the chain, about 2 for the output stage, 1 for the SRAM write), which gives `L >= 34`. A minimum length of 34 slots is therefore required. The design uses 41, which is 7 slots (14 cycles) above that minimum. The minimum was checked in simulation on a modified copy of the controller: 20 test files with K from 9 to 16 and N from 16 to 40, with and without heavy stalls, all pass with the floor lowered from 41 to 37 and to 34. Lengths below 34 were not run. The extra margin of 7 slots is a safety margin. It costs time only when N is small, because then the passes are longer than the image row needs.
+
+A second effect also keeps successive tokens at least 64 steps apart. The loader starts the next tile only when the previous token is 64 steps old, because shifting new weights into the shadow registers earlier would change weights that the token has not yet copied (section 6.4). If the load is not finished when the next token is due, the controller stalls the schedule (`stall_tok`). That affects speed only. It does not change the result.
+
+#### Examples
+
+| N | K | O | `L0` (`kc = 0`) | `L1` (`kc = 1`) | Which limit sets the length |
+|--:|--:|--:|--:|--:|---|
+| 16 | 9 | 8 | 41 | 41 | limit 4 (the pass has only 16 image columns, so most slots deliver zeros) |
+| 32 | 12 | 21 | 41 | 41 | limit 4 |
+| 64 | 9 | 56 | 63 | 60 | limit 1 for `L0` (`O + 7`) and limit 3 for `L1` (`O + 4`) |
+| 64 | 13 | 52 | 59 | 56 | limit 1 for `L0`, and limits 2 and 3 are equal for `L1` (`N - 8 = O + 4 = 56`) |
+| 64 | 16 | 49 | 56 | 56 | limits 1 and 2 are equal |
+
+#### Schedule length against measured cycles
+
+One slot lasts two cycles. A pair of output rows takes `2 * L` cycles per pass.
 
 | Job | Pairs and slots | Schedule cycles | Measured cycles | Difference |
 |---|---|--:|--:|--:|
@@ -274,71 +404,205 @@ The difference is the startup, the weight loads, and the drain of the chain and 
 
 ### 4.3 `pass_tracker.v`: where am I in the schedule
 
-Every consumer of the schedule needs to know the current pair, tile and slot. The consumers are the pixel streams, the chain entry and the chain exit. Instead of broadcasting one counter, each consumer has its own small counter that starts a fixed number of slots after the first one.
+**Purpose.** A `pass_tracker` is a small counter that says which slot of which pass a consumer of the schedule will handle next. It holds the triple `(p, kt, n)`: the pair, the kernel tile and the slot (section 4.1 and 4.2). It also computes the same triple for the pass that follows, so that a consumer can prepare for the next pass in advance.
 
-```text
-pass_tracker: slot n (6 bits), tile kt (2), pair p (5), done (1)   = 14 flip-flops
-11 trackers:  B0, A0 to A7 (one per pixel stream), A8 and A9 (mark the chain exit)
+**Why there are several trackers.** The consumers of the schedule are not in step. Each array row needs its problem-B pixels `8r` steps after row 0 and its problem-A pixels `8r + 7` steps after row 0 (section 3.3), and the chain entry and exit are far apart. Instead of one shared counter with many offset copies, each consumer has its own tracker. A tracker only starts counting when its start condition is met, and all of them run the same counting rule, so they stay a fixed distance apart. A stall freezes every tracker at once because all of them advance only when `adv = 1`.
+
+#### Ports
+
+| Port | Dir | Width | Meaning |
+|---|:-:|:-:|---|
+| `clr` | in | 1 | A job was accepted. Reset to `(p, kt, n) = (0, 0, 0)` and `done = 0` |
+| `adv` | in | 1 | Consume one slot in this cycle. Driven by the controller, see the table below |
+| `two_tiles` | in | 1 | K above 8, so each pair has 4 passes (4 tiles). Otherwise 1. The name is historical: it means "more than one tile", and the count is 4 |
+| `lm1_0`, `lm1_1` | in | 6 | Index of the last slot (pass length minus 1) for passes with `kc = 0` and `kc = 1` |
+| `last_pair` | in | 5 | Number of pairs minus 1, which is `ceil(O/2) - 1` |
+| `p`, `kt`, `n` | out | 5, 2, 6 | Current position: pair, tile, slot |
+| `done` | out | 1 | Every slot of the job has been consumed |
+| `lm1` | out | 6 | Last slot index of the current pass |
+| `np`, `nkt`, `ndone` | out | 5, 2, 1 | The pass after the current one: its pair and tile, and whether the current pass is the last one of the job |
+
+#### Counting rule
+
+```verilog
+last_tile = !two_tiles || (kt == 3);                    // last tile of this pair
+lm1   = (two_tiles && kt[0]) ? lm1_1 : lm1_0;           // kt[0] is kc: which pass length applies
+np    = last_tile ? p + 1 : p;                          // pair of the next pass
+nkt   = last_tile ? 0     : kt + 1;                     // tile of the next pass
+ndone = last_tile && (p == last_pair);                  // current pass is the last of the job
+
+// on every clock edge
+if (clr)                    { p = 0; kt = 0; n = 0; done = 0; }
+else if (adv && !done) {
+    if (n == lm1) { n = 0; p = np; kt = nkt; done = ndone; }   // end of a pass
+    else          { n = n + 1; }
+}
 ```
 
-The counters advance in the order slot, then tile, then pair, so the four tiles of one pair run back to back. A tracker also reports the next pass, which lets a pixel stream prefetch across a pass boundary. The eleven trackers cost 154 flip-flops.
+The order is therefore slot, then tile, then pair. For K above 8 the four tiles of one pair run back to back (`kt` = 0, 1, 2, 3) before `p` moves on. For K up to 8 there is no tile step and `p` moves on at the end of every pass.
+
+#### Example: N = 16, K = 9
+
+Here O = 8, so there are 4 pairs and `last_pair = 3`. K above 8 gives `two_tiles = 1`. Both pass lengths are 41 slots, because of the floor of 41 in section 4.2, so `lm1_0 = lm1_1 = 40`. The tracker visits:
+
+| Step of the tracker | `p` | `kt` | `n` | Next pass (`np`, `nkt`) | `ndone` |
+|---|:-:|:-:|:-:|:-:|:-:|
+| First slot of the job | 0 | 0 | 0 | (0, 1) | 0 |
+| Last slot of tile 0 | 0 | 0 | 40 | (0, 1) | 0 |
+| First slot of tile 1 | 0 | 1 | 0 | (0, 2) | 0 |
+| First slot of tile 3 | 0 | 3 | 0 | (1, 0) | 0 |
+| First slot of the second pair | 1 | 0 | 0 | (1, 1) | 0 |
+| Last slot of the job | 3 | 3 | 40 | (4, 0) | 1 |
+| After that | | | | | `done` = 1 |
+
+The job has 4 pairs × 4 tiles × 41 slots = 656 slots.
+
+#### The 11 trackers in `controller.v`
+
+| Tracker | Advances when | Consumer |
+|---|---|---|
+| B0 (`u_trk_b0`) | `adv` on odd steps | Pixel stream B0 |
+| A0 to A7 (`g_trk[r]`) | `adv` on even steps, once `sig >= 4r + 4`, which is `8r + 7` steps after B0 (the reason is in section 3.3) | Pixel streams A0 to A7. Tracker A0 also names the next problem-B sum entering the chain and the weight-switch token. Tracker A1 names the next problem-A sum. Tracker A7 limits the image ring (section 5.2) |
+| A8 | same rule as A0 to A7 | Names the problem-B sum leaving the chain |
+| A9 | same rule | Names the problem-A sum leaving the chain |
+
+A8 and A9 feed no pixels. They exist to know, at the chain exit, which output pixel a leaving sum belongs to and whether it is the last tile (so it is rescaled) or a partial sum (so it is stored). All trackers hold the same configuration (`two_tiles`, `lm1_0`, `lm1_1`, `last_pair`). The eleven trackers cost 154 flip-flops (5 + 2 + 6 + 1 = 14 each).
 
 ### 4.4 `pix_stream.v`: one pixel per slot for each array row
 
-Nine streams feed the array. B0 reads image row `2p`. A0 to A7 read image rows `2p + 1 + r`, and 8 rows lower for the second tile row of a large kernel. In pass `(p, kt)` and slot `n`, a stream delivers
+**Purpose.** A `pix_stream` produces the pixel that one array row needs in every slot of every pass. It reads 32-bit words (4 pixels) from the image ring, keeps one word in use and prefetches the next. It is driven by one `pass_tracker`, which tells it the position `(p, kt, n)`.
+
+There are 9 streams: B0, and A0 to A7. B0 supplies problem B of array row 0. A_r supplies problem A of array row `r`. The problem-B pixels of rows 1 to 7 are copies of the problem-A pixels of the row above (section 3.3), so they need no stream of their own.
+
+![Trackers, pixel streams and feed registers](images/feeders.svg)
+
+*Figure 7. The trackers, the 9 pixel streams and the feed registers. Orange is problem A and blue is problem B. Each stream and its tracker share one row of the figure.*
+
+Figure 7 shows what each stream delivers. Stream A_r delivers the problem-A pixels of array row `r`, which come from image row `2p + r + 1` and use kernel row `r`. The row below takes the same pixels one step later as its problem-B pixels (the dashed arrows), so only B0 and A0 to A7 read the image memory. The streams start 8 steps apart because the sum needs 8 PEs to reach the next array row (section 3.3). Each stream follows its own tracker, which is why there is one tracker per stream (section 4.3). Trackers A8 and A9 have no stream. They only label the sums that leave the chain.
+
+#### Parameters and ports
+
+| Name | Dir | Meaning |
+|---|:-:|---|
+| `ROWOFS` (parameter) | | Image row of this stream for pair 0 and tile row 0. 0 for B0. `r + 1` for A_r |
+| `WROW` (parameter) | | Kernel row of this stream in tile row 0. 0 for B0. `r` for A_r |
+| `cfg_n`, `cfg_k` | in | The job's N and K |
+| `rows_loaded` | in | Number of image rows completely written to the SRAM ring |
+| `p`, `kt`, `n`, `done`, `lm1` | in | Current position, from this stream's tracker |
+| `np`, `nkt`, `ndone` | in | The next pass, from the same tracker |
+| `rd_req`, `rd_addr`, `rd_gnt`, `rd_data` | | Read request to the image SRAM, address, grant from the controller's arbiter, and the word that comes back one cycle after a grant |
+| `active` | in | This stream would consume a slot in this cycle |
+| `consume` | in | It does consume one (`active` and the schedule advances, `adv = 1`) |
+| `pix` | out | The pixel for the current slot, 0 if no pixel is needed |
+| `starve` | out | `active`, a pixel is needed, and its word has not arrived. The controller then stalls the whole schedule |
+
+#### Which pixel is needed
+
+In pass `(p, kt)`, slot `n`, the stream needs
 
 ```text
-pixel = image[2p + ROWOFS + 8*kr][8*kc + n]      (0 if the row or column is outside the image or kernel)
+image row   = 2p + ROWOFS + 8 * kt[1]          (kt[1] is kr, the tile row)
+image col   =  8 * kt[0] + n                   (kt[0] is kc, the tile column)
+kernel row  = WROW + 8 * kt[1]                 (the weight row this array row holds)
+
+need = !done  and  kernel row < K  and  image row < N  and  image col < N
+pix  = need ? image[image row][image col] : 0
 ```
 
-- A stream reads 32-bit words from the image ring, 4 pixels per word. It holds the word in use and prefetches the next word as soon as the prefetch register is free. This takes 58 flip-flops per stream.
-- When a needed word has not arrived, the stream raises `starve` and the controller freezes the whole schedule.
-- Stream B0 starts first. Stream A_r starts `8r + 7` steps after B0 (its tracker is enabled when the slot counter `sig` reaches `4r + 4`). This stagger lines up the rows as the snake chain requires.
+A stream whose kernel row is beyond K, or whose pixel is outside the image, delivers 0 and reads nothing. For example, with K = 3 the streams A3 to A7 (kernel rows 3 to 7) are idle. With K = 9 and tile `kt = 2` (kernel rows 8 to 15) only A0 and B0 are active, because only they have a kernel row below 9.
+
+#### How the data flows
+
+![Data flow inside one pix_stream](images/pix-stream.svg)
+
+*Figure 8. How one `pix_stream` turns a schedule position into a pixel. The numbers 1 to 6 give the order of the steps. The red dashed arrow is the stall request.*
+
+Figure 8 reads left to right in step 1 and right to left in step 2. The tracker gives the position (1). The stream works out which pixel this slot needs and which word it must fetch next, which can already belong to the next pass (2). It asks the image memory for that word as soon as the next-word buffer is free (3). The word arrives one cycle later into the next-word buffer (4). When the stream starts using a new word, its last 3 pixels move to the current-word buffer (5). The pixel is then picked from one of the two buffers, or set to 0 if no pixel is needed (6). If the word is not in the buffer when its first pixel is needed, the stream asks the controller to hold the whole schedule. The exact conditions follow in the sections below.
+
+- A word holds 4 consecutive pixels of one image row. A word boundary is a slot with `n mod 4 = 0`.
+- **At a word boundary** the pixel is byte 0 of `nxt`. At the same time bytes 1 to 3 move into `cur` (`take_word`) and `nxt` becomes free.
+- **On the other three slots** the pixel is byte 1, 2 or 3 of `cur`.
+- **Prefetch.** As soon as `nxt` is free and no read is in flight, the stream requests the word that the next boundary slot will need. One word lasts 4 slots, which is 8 cycles, so the next word has plenty of time to arrive. When the stream is itself at a word boundary and `nxt` is still empty (at the start of a job, or after a stall), the word it requests is the one for the current slot, and `starve` is high until it arrives.
+- **Crossing a pass.** If the next word boundary is beyond the end of the current pass (`nb > lm1`), the stream requests the first word of the next pass instead, using `np`, `nkt` and slot 0. There is no wait at a pass boundary.
+- **The request is held back** until the word it wants exists: `rd_req` also requires `row < rows_loaded`. If the word is still missing when the slot comes, `starve` goes high.
+- **Where the word is.** The ring address is `{row mod 24, word}`, where `word = col[5:2]` selects one of the 16 words of the row (section 5.1).
+
+```text
+slot n      :   0     1     2     3  |  4     5     6     7  | ...
+pixel from  :  nxt0   cur1  cur2  cur3 | nxt0   cur1  cur2  cur3
+at slot 0   :  cur <- bytes 1..3 of word 0, nxt becomes free, request word 1
+at slot 4   :  cur <- bytes 1..3 of word 1 (word 1 arrived during slots 0 to 3), request word 2
+```
+
+#### State and timing details
+
+- **Registers (58 flip-flops):** `cur` 24, `nxt` 32, `nxt_v` (the prefetched word is valid) 1, `infl` (a read was granted last cycle) 1.
+- **A returned word is always captured**, even in a cycle in which the schedule is stalled. A granted request therefore never loses its data.
+- **`clr`** (job accepted) clears `nxt_v` and `infl`, so no word of the previous job is used.
+- **Stream timing.** B0 consumes a slot on odd steps and A_r on even steps. A stream with a tracker that has not started yet is not `active` and does not starve.
+
+#### Worked example: N = 16, K = 9, stream A0, pass `(p = 0, kt = 1)`
+
+`ROWOFS = 1` and `WROW = 0`. In tile `kt = 1`, `kr = 0` and `kc = 1`, so the stream reads image row `2*0 + 1 + 0 = 1` and image column `8 + n`. The kernel row 0 is below K = 9, so the stream is active. For slots 0 to 7 the column is 8 to 15, which is inside the image. For slots 8 to 40, the column is 16 or more, which is outside the image, so the stream delivers 0 and issues no read. The pass still lasts 41 slots, because every stream and the chain share the same pass length.
 
 ---
 
+
 ## 5. Memory
 
-Two SRAM macros hold all bulk data and take 3,072 bytes of the 8 KB budget. The image does not fit in a macro, so it passes through a ring of 24 rows.
+Two SRAM macros hold all bulk data and use 3 KB of the 8 KB budget. One holds the image and the kernel. The other holds the partial sums of large kernels and the output pixels while they wait to be sent. Every access goes through the controller, which decides who may use each port.
 
-### 5.1 Address maps
+### 5.1 What is stored where
 
-```text
-u_sram_img (512 words of 32 bits)
-  [  0 .. 383]  image ring   24 rows x 16 words   addr = {row slot[4:0], word[3:0]}
-  [384 .. 447]  kernel       16 rows x  4 words   addr = {3'b110, row[3:0], word[1:0]}
-  [448 .. 511]  unused
-u_sram_kp (256 words of 32 bits)
-  [  0 .. 127]  partial sums (K above 8)          addr = {1'b0, m[5:0], problem}
-  [128 .. 255]  output ring  128 packed words     addr = {1'b1, word[6:0]}
-```
+![What the two SRAM macros hold](images/memory-map.svg)
 
-### 5.2 Why a ring, and why 24 rows
+*Figure 9. The two memories. Every address selects one 32-bit word. Both bars use the same scale.*
 
-A 64×64 image is 4,096 bytes, which is more than the 2 KB macro. The pixel streams only need a sliding window of rows, so the image goes through a ring.
+Figure 9 shows four regions. Table 1 adds who writes and who reads each one, and how a word is addressed.
 
-- The loader may write image row `r` only while `r < 2*p_A7 + 24`, or after stream A7 has finished. A7 is the slowest stream. It still needs rows from `2*p_A7`, so the window is 24 rows long and starts at the slowest reader.
-- The write slot and the read slot are both `row mod 24`.
-- 24 is the largest ring that fits below the kernel area: 24 rows × 16 words = 384, which is where the kernel starts. A pass reads up to 17 image rows (K = 16), and the extra rows let the loader run ahead. **TODO: the smallest ring depth that still passes all tests has not been measured.**
+| Region | Words | Content | Written by | Read by | Address |
+|---|--:|---|---|---|---|
+| Image ring | 0 to 383 | 24 image rows, 16 words per row | Input loader | The 9 pixel streams | `{ring row[4:0], word[3:0]}` |
+| Kernel | 384 to 447 | 16 kernel rows, 4 words per row | Input loader | Shadow-weight loader | `{3'b110, row[3:0], word[1:0]}` |
+| Unused | 448 to 511 | Nothing | | | |
+| Partial sums | 0 to 127 | One 24-bit sum per word, top 8 bits 0 | Output stage, through the controller | Chain entry, through the controller | `{1'b0, m[5:0], problem}` |
+| Output ring | 128 to 255 | 4 output pixels per word | Packers of the output ring | Reader of the output ring | `{1'b1, word[6:0]}` |
+
+*Table 1. Contents and addresses. The first three rows are `u_sram_img` and the last two are `u_sram_kp`.*
+
+- **Word, not byte.** An address selects a whole 32-bit word. Only the output ring uses the byte mask of the write port, so that a packer can set one pixel of a word.
+- **Partial sums stay 24 bits wide.** A tile's partial sum is stored without rescaling, because rescaling to 8 bits after each tile would add rounding and saturation errors. Only the last tile of a pair is rescaled (section 7). The address holds the output column `m` (0 to 63) and the problem (0 = output row `2p`, 1 = output row `2p+1`). All four tiles of a pair reuse the same words, so at most 56 columns × 2 = 112 words are in use.
+- **Image rows.** One image row is 64 pixels, which is 16 words. A row of a smaller image uses only the first words of its 16.
+
+### 5.2 Why the image is a ring of 24 rows
+
+A 64×64 image is 4,096 bytes and does not fit in the 2 KB macro. The pixel streams only need a window of rows that moves down the image, so the macro keeps only that window.
+
+- **The window.** The input loader writes image row `r` into slot `r mod 24`. It may write row `r` only while `r < 2*p_A7 + 24`, where `p_A7` is the pair that stream A7 is working on. A7 is the slowest stream and still needs rows from `2*p_A7`, so the window is 24 rows long and starts at the slowest reader. After A7 has finished, the loader may write freely.
+- **Why 24.** A pass reads up to 17 image rows (K = 16). The extra rows let the loader run ahead of the streams. 24 rows × 16 words = 384 words is the largest ring that fits below the kernel, which starts at word 384. Smaller rings were not tried.
 
 ### 5.3 Ports and arbitration
 
-| Port | Users, highest priority first |
+Each macro has one read and write port (port 0) and one read port (port 1). Table 2 lists the users of each port, highest priority first.
+
+| Port | Users |
 |---|---|
-| `u_sram_img` port 0 (read and write) | stream B0, stream A0, stream A7, shadow-weight reads, kernel and image writes |
-| `u_sram_img` port 1 (read) | streams A1 to A6 |
-| `u_sram_kp` port 0 (write) | partial-sum writes and output-ring writes, which never happen in the same cycle |
-| `u_sram_kp` port 1 (read) | partial-sum reads (problem B first), then output-ring reads |
+| `u_sram_img` port 0 (read and write) | Stream B0, stream A0, stream A7, shadow-weight reads, then image and kernel writes |
+| `u_sram_img` port 1 (read) | Streams A1 to A6 |
+| `u_sram_kp` port 0 (write) | Partial-sum writes and output-ring writes. They never happen in the same cycle |
+| `u_sram_kp` port 1 (read) | Partial-sum reads (problem B first), then output-ring reads |
+
+*Table 2. Port users in priority order.*
 
 Image port 1 serves six streams. Each stream needs one word per 8 cycles, so the six together use 6 of every 8 cycles (75 %), and each request is served within 7 cycles.
 
 ### 5.4 Registered partial-sum read
 
-The SRAM output is valid only after the falling clock edge. Feeding it straight into the entry PE put the SRAM read, the entry mux and the 8×8 multiply-add into one half-cycle path of about 4.8 ns. The read is therefore captured one step early into a register (`psb_d` and `psa_d`), and the chain entry takes the value only from that register.
+The SRAM output is valid only after the falling clock edge. Feeding it straight into the entry PE put the SRAM read, the entry mux and the 8×8 multiply-add into one half-cycle path of about 4.8 ns. The read is therefore captured one step early into a register (`psb_d` for problem B and `psa_d` for problem A), and the chain entry takes the value only from that register.
 
 ### 5.5 What stays in flip-flops
 
-Registers hold only the working set: the operands moving through the array, the weights inside the PEs, the words in transit in the pixel streams and the aligner, and the control state. The image rows, the kernel, the partial sums and the output words are all in the macros.
+Flip-flops hold only the working set: the operands moving through the array, the weights inside the PEs, the words in transit in the pixel streams and the input aligner, and the control state. The image rows, the kernel, the partial sums and the output words are all in the macros.
 
 ---
 
@@ -420,7 +684,7 @@ The array computes row `2p` (problem B) and row `2p+1` (problem A) together, so 
 | Alternative | Problem |
 |---|---|
 | Store the whole output frame, then stream it | The largest output is 63×63 = 3,969 pixels, which is 993 words (3,972 bytes). That is larger than the whole 1 KB macro, and a flip-flop buffer of that size is not affordable |
-| Compute one output row per pass | A sum meets a pixel only every second slot, so half of all slots would be idle and every job would take about twice as long |
+| Compute one output row per pass | A sum meets a pixel only every second feed cycle, so half of all feed cycles would be idle and every job would take about twice as long |
 | A ring of 128 packed words in the kp SRAM | Chosen. It needs 512 bytes of SRAM, 153 flip-flops, and keeps the full array throughput |
 
 ### 8.2 How it works
@@ -454,7 +718,6 @@ Each decision lists what it was weighed against and the evidence.
 
 | Decision | Alternative | Evidence |
 |---|---|---|
-| Weight-stationary dataflow | Output-stationary | On the reference workload, an output-stationary design measured 291 µs, 1.246 mm² and 28.8 µJ. The first weight-stationary run measured 206 µs, 1.091 mm² and 7.05 µJ. Weight-stationary needs 0.71× the time, 0.88× the area and 0.24× the energy. Both runs are from the 16 December design point and are not the final numbers |
 | Pixels and sums in opposite directions, two problems interleaved | One problem per pass | One multiply-accumulate per PE per cycle in steady state instead of one per two cycles |
 | One register per hop, edge-only I/O | Broadcast or wide links | Every wire connects neighbours, so wire length does not grow with the array |
 | 24-bit sums | Fewer bits | The largest sum, 16,646,400, needs 24 bits |
@@ -469,20 +732,20 @@ Each decision lists what it was weighed against and the evidence.
 
 ## 10. Flip-flops per block
 
-The design has 4,464 flip-flops before optimisation and 4,394 after flattened synthesis. The PEs hold 70 % of them.
+The hierarchical synthesis counts 4,465 flip-flops and the flattened synthesis of the submitted run counts 4,394. The PEs hold 70 % of them.
 
 | Block | Instances | Flip-flops each | Total | What it stores |
 |---|--:|--:|--:|---|
 | `pe` | 64 | 49 | 3,136 | Active weight 8, shadow weight 8, pixel 8, sum 24, token 1 |
 | `pix_stream` | 9 | 58 | 522 | Current word (bytes 1 to 3) 24, prefetched word 32, valid and in-flight bits |
 | `pass_tracker` | 11 | 14 | 154 | Pair 5, tile 2, slot 6, done 1 |
-| `controller` | 1 | 433 | 433 | Job configuration and pass lengths, the 56-bit input aligner, row and slot counters, step parity, the 8×8-bit feed registers, partial-sum prefetch (2 × 24 bits), exit identity, loader state with a 32-bit half row, token age |
+| `controller` | 1 | 434 | 434 | Job configuration and pass lengths, the 56-bit input aligner, row and slot counters, step parity, the 8×8-bit feed registers, partial-sum prefetch (2 × 24 bits), exit identity, loader state with a 32-bit half row, token age |
 | `out_ring` | 1 | 153 | 153 | Two packers 76, reader and 2-word queue 77 |
 | `output_stage` | 1 | 66 | 66 | Stage 1: 1 + 1 + 32 + 5 + 9. Stage 2: 1 + 8 + 9 |
-| Total, hierarchical | | | 4,464 | |
-| After flattened synthesis | | | 4,394 | 4,391 `dfrtp_2` and 3 `dfstp_2`. Flattening removes 70 constant or unused bits |
+| Total, hierarchical | | | 4,465 | 3,136 + 522 + 154 + 434 + 153 + 66 |
+| After flattened synthesis | | | 4,394 | 4,391 `dfrtp_2` and 3 `dfstp_2`. Flattening lets synthesis remove 71 flip-flops that are constant or unused across module borders |
 
-`systolic_array.v`, `mem_subsys.v` and `conv_accel.v` hold no registers of their own. The per-block counts come from a hierarchical synthesis run. The flattened total comes from `stat.rpt` of the submitted run. Flip-flops take 115,453 µm² of the 449,968 µm² of standard-cell area at synthesis (25.7 %). That area is before placement and differs from the final area in section 15.
+`systolic_array.v`, `mem_subsys.v` and `conv_accel.v` hold no registers of their own. We verified the per-block counts with a hierarchical Yosys synthesis of `rtl/files.f` (`synth -top conv_accel`, without flattening), which reports one count per module. The flattened total comes from `stat.rpt` of the submitted run. Flip-flops take 115,453 µm² of the 449,968 µm² of standard-cell area at synthesis (25.7 %). That area is before placement and differs from the final area in section 15.
 
 ---
 
@@ -537,7 +800,7 @@ The flow is LibreLane 3.0.14 with the sky130A PDK (revision `8afc8346a57fe1ab793
 | Worst hold slack | +0.236 ns |
 | Clock latency | 1.751 to 2.703 ns, skew 0.952 ns |
 
-The critical setup path starts at a `pix_stream` configuration register (`cfg_k`), runs through about 30 cells of the controller's input-accept logic, and ends at the `in_ready` output. The data arrives at 9.353 ns. The required time is 15.000 - 0.250 (uncertainty) - 3.000 (output delay) = 11.750 ns. It is a control path to an output port. It is not the multiply-add inside the PE.
+The critical setup path starts at the controller's latched kernel size (`lat_k`, which the netlist names `cfg_k` of stream A0 because it feeds that port), runs through 29 cells (17 gates and 12 buffers) of the input-accept logic, and ends at the `in_ready` output. The data arrives at 9.353 ns. The required time is 15.000 - 0.250 (uncertainty) - 3.000 (output delay) = 11.750 ns. It is a control path to an output port. It is not the multiply-add inside the PE.
 
 ### 12.4 Remaining slew, capacitance and fanout violations
 
@@ -557,13 +820,28 @@ These counts are at the typical corner. The flow reports them and we did not rep
 
 ## 13. Waived checks
 
-Two flow checks are not enforced at their default strictness. The violations of section 12.4 are a third group. No setting waives them, but they remain because we did not repair them.
+Two flow checks are not enforced at their default strictness. The violations of section 12.4 are a third group. No setting waives them, but they remain because we did not repair them. Section 13.1 lists the warnings that also remain in the run.
 
-| Waived check | Setting | Reason | Evidence |
+| Waived check or remaining violation | Setting | Reason | Evidence |
 |---|---|---|---|
-| Setup, hold, slew and capacitance at the `ss` and `ff` corners | Violation corners limited to `nom_tt_025C_1v80` | The SRAM macros ship `.lib` files for the typical corner only, so the other corners cannot be judged with the macros included | At the `ss` corner the run reports setup -5.96 ns and hold -1.19 ns |
-| Magic DRC inside the SRAM macros | `MAGIC_DRC_USE_GDS` with `MAGIC_DRC_MAGLEFS` (abstract views of the macros) | The macros are vendor layout and not ours, so Magic checks them through their abstract views and checks our own layout in full | KLayout DRC reports 0. **TODO: attach the result of the full-GDS Magic DRC, which is still to be produced** |
+| Setup, hold, slew and capacitance at the `ss` and `ff` corners | Violation corners limited to `nom_tt_025C_1v80` | The SRAM macros ship `.lib` files for the typical corner only, so the other corners cannot be judged with the macros included | Setup and hold fail only at the three `ss` corners. At `max_ss` the worst slack is -5.96 ns (setup) and -1.19 ns (hold), with 3,261 setup and 76 hold endpoints failing. The `tt` and `ff` corners have no setup or hold violation. At `max_ss` the slew count rises to 30,819 and the capacitance count to 160. The post-CTS resizer also stopped with the warning RSZ-0062 (unable to repair all setup violations) at a worst slack of -2.29 ns on `in_ready` |
+| Magic DRC inside the SRAM macros | `MAGIC_DRC_USE_GDS` with `MAGIC_DRC_MAGLEFS` (abstract views of the macros) | The macros are vendor layout and not ours, so Magic checks them through their abstract views and checks our own layout in full | KLayout DRC runs on the final GDS, which contains the macro layout, and reports 0. Magic DRC reports 0 for our own layout |
 | Slew, capacitance and fanout limits | None. The violations remain | Repairing them changes `final/` and invalidates the gate-level simulation | Counts in section 12.4. Setup slack is positive with +2.397 ns of margin |
+
+### 13.1 Flow messages that do not change the result
+
+The run also prints warnings and errors that no setting waives and that we did not remove. Table 3 lists each group, its cause and what it affects. None of them changes a check result in section 12.2.
+
+| Message | Count | Cause | Effect |
+|---|--:|---|---|
+| Verilator `PINMISSING` (lint warnings) | 4 | The two macro instances in `mem_subsys.v` have no `vccd1` and `vssd1` pins in the RTL, because the flow connects the macro power pins through the power grid | None. Lint errors are 0, power-grid violations are 0 and LVS reports 0 |
+| `Unknown layer/datatype in boundary` in `error.log` | 72 lines | The bounding-box step of `58-magic-streamout` reads the vendor GDS of both macros. Cells `sky130_fd_bd_sram__openram_dp_cell_*` use layers that are not in the PDK layer map (33/42, 33/43, 22/21, 22/22, 235/0) | The reader skips those shapes in that step. Magic DRC, KLayout DRC, XOR and LVS then report 0 errors |
+| Drivers without parasitic annotation (`timing__unannotated_net__count`) and `STA-1650` | 314 drivers | 277 clock-load cells (`clkload*`), 32 and 4 antenna diodes on pins of the kp and img macros, and 1 tie cell. The diode nets are not found in the SPEF | Timing of these nets is computed without extracted wire parasitics. They carry no data signal: clock-load dummies, antenna diodes and a tie cell |
+| `GRT-0281` large fanout | 4 nets | `clk` with 4,399 terminals, `rst_n` with 4,395, and two internal nets with 2,234 and 1,277 | The flow buffers `clk` with its clock tree. The fanout violations that remain are counted in section 12.4 |
+| `RSZ-0020` floating nets | 2 | Reported by the resizer during design repair | None seen. LVS reports 0 net differences |
+| `DRT-0349`, `GPL-0302`, `STA-1140` | 10, 1, 22 | The router skips a `LEF58_ENCLOSURE` rule on layer `mcon`. The placer notes that a density of 0.55 is low for the free area. The patched `.lib` files are read once for each corner | Messages only. Routing DRC is 0 |
+
+*Table 3. Messages that remain in the run.*
 
 ---
 
@@ -612,7 +890,7 @@ Cycle counts of the public tests: p1 321, p2 453, p3 3,983, p4 345 / 1,510 / 321
 
 ## 16. Verification
 
-The output rule is tested exhaustively at unit level. The whole accelerator is tested with 1,169 generated files, the directed and public tests in RTL simulation, and every test file again on the final gate-level netlist. All of them pass.
+The output rule is tested at unit level with 1,004,747 vectors. The whole accelerator is tested with 1,169 generated files, the directed and public tests in RTL simulation, and every test file again on the final gate-level netlist. All of them pass.
 
 | Level | What ran | Result |
 |---|---|---|
@@ -627,18 +905,22 @@ The output rule is tested exhaustively at unit level. The whole accelerator is t
 
 **A bug the tests found.** After the last pass of a job, the loader prefetches the next tile from the old kernel. If that finished on the edge where the next job was accepted, its update overrode the accept clears, and the new job's first pass used stale weights. It appeared only with output back pressure and back-to-back jobs with K above 8. The accept clears now come after the loader's updates (section 6.5). The directed tests `s8_bigk_out` and `s9_bigk_both` and the fuzz files `f004`, `f030`, `f044` and `f047` catch it. Every bug we planted deliberately was also caught.
 
-The full plan and results are in [`Verification and Testing.md`](Verification%20and%20Testing.md).
+The tests and the runs covered many cycles, in RTL simulation and on the final gate-level netlist.
 
 ---
 
 ## 17. Team
 
-| Member | Contribution |
+This section records what each member did, based on the repository history on 20 December.
+
+| Member | What they did |
 |---|---|
-| TODO | |
-| TODO | |
-| TODO | |
-| TODO | |
+| Ahmed Wagih | Wrote the submitted weight-stationary RTL (all of `rtl/`) and the flow configuration, and ran the submitted flow. Built the test generators and suites and ran the gate-level verification. |
+| Abdelrahman Elbana | Created the repository and the first design iteration: testbenches, the input and output sides, a first memory subsystem and controller. The final design replaced that RTL. Ran the first LibreLane runs and fixed early timing and flow settings. |
+| Ahmed Mahmoud Kamal | Built level B of the overlapped-jobs bonus, where accepting a job and starting its schedule are separate steps. This work is not part of the base design. |
+| Mazen Ahmed | Wrote this document and its diagrams. Checked it against the RTL by simulation and reproduced the submitted metrics with a second LibreLane run. |
+
+*Table 4. What each member did.*
 
 ---
 
